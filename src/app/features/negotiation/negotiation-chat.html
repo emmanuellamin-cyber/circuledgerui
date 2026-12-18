@@ -1,0 +1,344 @@
+@if (thread(); as t) {
+  <section class="chat glass" [attr.aria-label]="'Negotiation about ' + t.subject.title">
+    <!-- Header -->
+    <header class="head">
+      <a class="back" [routerLink]="backLink()" aria-label="Back to chats">
+        <lucide-icon [img]="i.ArrowLeft" [size]="20" />
+      </a>
+      <div class="thumb">
+        @if (photo(); as src) {
+          <img [src]="src" alt="" />
+        } @else {
+          <lucide-icon [img]="i.Smartphone" [size]="22" aria-hidden="true" />
+        }
+      </div>
+      <div class="titles">
+        <h1>{{ t.subject.title }}</h1>
+        <p class="sub">
+          <span class="mono">{{ t.subject.code }}</span>
+          @if (priceContext(); as pc) {
+            · {{ pc }}
+          }
+        </p>
+        <p class="party">
+          @if (watching()) {
+            {{ t.customer.displayName }} ↔ {{ t.counterparty.displayName }}
+          } @else if (other(); as o) {
+            {{ o.isHub ? 'CircuLedger Hub' : o.displayName }}
+            @if (o.isHub) {
+              <span class="tick"
+                ><lucide-icon [img]="i.BadgeCheck" [size]="13" aria-hidden="true" /> Official</span
+              >
+            } @else if (o.vendorId) {
+              <span class="tick"
+                ><lucide-icon [img]="i.BadgeCheck" [size]="13" aria-hidden="true" /> Seller</span
+              >
+            }
+          }
+        </p>
+      </div>
+      <div class="head-end">
+        @if (watching()) {
+          <span class="observing"
+            ><lucide-icon [img]="i.Eye" [size]="14" aria-hidden="true" /> Observing</span
+          >
+        }
+        <status-pill
+          [status]="t.status"
+          [label]="statusLabels[t.status]"
+          [tone]="statusTones[t.status]"
+        />
+        @if (!watching() && (t.status === 'Open' || t.status === 'Agreed')) {
+          <button type="button" class="link-btn end" (click)="endNegotiation()">
+            End negotiation
+          </button>
+        }
+      </div>
+    </header>
+
+    <!-- Banners -->
+    @if (t.status === 'Agreed') {
+      <div class="banner ok deal" role="status">
+        <div>
+          <strong>Deal agreed: {{ money(t.agreedPriceSle) }}</strong>
+          @if (t.subject.type === 'Listing' && t.mySide === 'Customer') {
+            <p>
+              Place your order now. The item stays open to other buyers until someone orders it.
+            </p>
+          } @else if (t.subject.type === 'Listing') {
+            <p>The buyer pays this price when they place the order.</p>
+          } @else if (t.mySide === 'Customer') {
+            <p>The Hub will pay this when it buys your phone.</p>
+          } @else {
+            <p>The purchase desk pays this price automatically when the Hub buys the phone.</p>
+          }
+        </div>
+        @if (t.subject.type === 'Listing' && t.mySide === 'Customer' && t.subject.available) {
+          <button
+            glass-button
+            variant="primary"
+            type="button"
+            [loading]="ordering.busy()"
+            (click)="placeOrder()"
+          >
+            Place order
+          </button>
+        }
+      </div>
+      @if (ordering.error(); as e) {
+        <p class="form-error inline" role="alert">{{ e }}</p>
+      }
+    } @else if (t.status === 'Declined' || t.status === 'Closed') {
+      <div class="banner info ended" role="status">
+        <div>
+          <strong>This negotiation has ended.</strong>
+          @if (t.closedReason) {
+            <p>{{ t.closedReason }}</p>
+          }
+        </div>
+        @if (!watching() && t.subject.available) {
+          <button glass-button type="button" [loading]="action.busy()" (click)="startAgain()">
+            Start again
+          </button>
+        }
+      </div>
+    }
+    @if (!t.subject.available && t.status !== 'Agreed') {
+      <p class="banner warn" role="status">This item is no longer available.</p>
+    }
+
+    <!-- Messages -->
+    <div class="list" #list (scroll)="onScroll()" aria-live="polite" aria-relevant="additions">
+      @if (hasOlder()) {
+        <div class="older">
+          <button
+            glass-button
+            size="sm"
+            variant="ghost"
+            type="button"
+            [loading]="loadingOlder()"
+            (click)="loadOlder()"
+          >
+            Load earlier messages
+          </button>
+        </div>
+      }
+      @if (!rows().length && !pending().length) {
+        <p class="hello">Say hello or make an offer. CircuLedger replies during working hours.</p>
+      }
+      @for (r of rows(); track r.key) {
+        @if (r.type === 'day') {
+          <p class="day" role="separator">
+            <span>{{ r.label }}</span>
+          </p>
+        } @else {
+          @let m = r.m;
+          @if (m.kind === 'System') {
+            <p class="system" [title]="full(m.sentAt)">{{ m.text }}</p>
+          } @else {
+            <div class="msg" [class.mine]="m.isMine" [class.first]="r.first">
+              @if (r.first && !m.isMine && m.senderName) {
+                <span class="who">{{ m.senderName }}</span>
+              }
+              @if (m.kind === 'Offer' && m.offer; as o) {
+                <article class="offer" [attr.aria-label]="offerAria(m)">
+                  <div class="offer-top">
+                    <span class="eyebrow">{{ m.isMine ? 'Your offer' : 'Offer' }}</span>
+                    <status-pill
+                      [status]="o.status"
+                      [label]="offerLabels[o.status]"
+                      [tone]="offerTones[o.status]"
+                    />
+                  </div>
+                  <p class="offer-price num">{{ money(o.priceSle) }}</p>
+                  @if (m.text) {
+                    <p class="offer-note">{{ m.text }}</p>
+                  }
+                  @if (isPending(m) && !watching()) {
+                    @if (m.isMine) {
+                      <p class="waiting">
+                        Waiting for reply…
+                        <button
+                          type="button"
+                          class="link-btn"
+                          [disabled]="action.busy()"
+                          (click)="withdrawOffer(m)"
+                        >
+                          Withdraw
+                        </button>
+                      </p>
+                    } @else {
+                      <div class="offer-actions">
+                        <button
+                          glass-button
+                          variant="primary"
+                          size="sm"
+                          type="button"
+                          [disabled]="action.busy() || !t.canOffer"
+                          (click)="acceptOffer(m)"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          glass-button
+                          variant="ghost"
+                          size="sm"
+                          type="button"
+                          [disabled]="action.busy()"
+                          (click)="rejectOffer(m)"
+                        >
+                          Decline
+                        </button>
+                        @if (t.canOffer) {
+                          <button type="button" class="link-btn" (click)="makeOffer(true)">
+                            Counter
+                          </button>
+                        }
+                      </div>
+                    }
+                  }
+                  <time class="time" [attr.datetime]="m.sentAt" [title]="full(m.sentAt)">{{
+                    clock(m.sentAt)
+                  }}</time>
+                </article>
+              } @else if (m.kind === 'Attachment') {
+                <div class="bubble media">
+                  <attachment-bubble [message]="m" />
+                  @if (m.text) {
+                    <p class="caption">{{ m.text }}</p>
+                  }
+                  <time class="time" [attr.datetime]="m.sentAt" [title]="full(m.sentAt)">{{
+                    clock(m.sentAt)
+                  }}</time>
+                </div>
+              } @else {
+                <div class="bubble">
+                  <p class="text">{{ m.text }}</p>
+                  <time class="time" [attr.datetime]="m.sentAt" [title]="full(m.sentAt)">{{
+                    clock(m.sentAt)
+                  }}</time>
+                </div>
+              }
+            </div>
+          }
+        }
+      }
+      @for (p of pending(); track p.key) {
+        <div class="msg mine first" [class.failed]="p.state === 'failed'">
+          <div class="bubble" [class.media]="p.kind === 'upload'">
+            @if (p.kind === 'upload') {
+              <p class="upload-name">📎 {{ p.fileName }}</p>
+              @if (p.state === 'sending') {
+                <div class="progress">
+                  <progress
+                    max="100"
+                    [value]="p.progress ?? 0"
+                    [attr.aria-label]="'Uploading ' + p.fileName"
+                  ></progress>
+                  <span class="num">{{ p.progress ?? 0 }}%</span>
+                  <button
+                    type="button"
+                    class="cancel"
+                    aria-label="Cancel upload"
+                    (click)="dismiss(p)"
+                  >
+                    <lucide-icon [img]="i.X" [size]="14" />
+                  </button>
+                </div>
+              }
+              @if (p.text) {
+                <p class="caption">{{ p.text }}</p>
+              }
+            } @else {
+              <p class="text">{{ p.text }}</p>
+            }
+            <span class="time">{{ p.state === 'sending' ? 'Sending…' : 'Not sent' }}</span>
+          </div>
+          @if (p.state === 'failed') {
+            <p class="fail" role="alert">
+              {{ p.error }}
+              <button type="button" class="link-btn" (click)="retry(p)">Tap to retry</button>
+              <button type="button" class="link-btn" (click)="dismiss(p)">Remove</button>
+            </p>
+          }
+        </div>
+      }
+    </div>
+
+    @if (action.error(); as e) {
+      <p class="form-error inline" role="alert">{{ e }}</p>
+    }
+
+    <!-- Composer -->
+    @if (watching()) {
+      <p class="readonly">
+        You're observing a seller's chat. Only the buyer and the seller can post here.
+      </p>
+    } @else {
+      <form class="composer" (submit)="$event.preventDefault(); sendText()">
+        @if (attachError(); as e) {
+          <p class="attach-error" role="alert">{{ e }}</p>
+        }
+        <div class="bar">
+          <input
+            #file
+            type="file"
+            class="sr-only"
+            tabindex="-1"
+            [accept]="accept()"
+            capture="environment"
+            (change)="onFile($event)"
+          />
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Attach a photo, video or PDF"
+            [disabled]="!t.canSend"
+            (click)="pickFile()"
+          >
+            <lucide-icon [img]="i.Paperclip" [size]="20" />
+          </button>
+          <label class="sr-only" for="chat-text">Message</label>
+          <textarea
+            id="chat-text"
+            rows="1"
+            [formControl]="text"
+            [attr.maxlength]="textMax"
+            [placeholder]="t.canSend ? 'Write a message' : 'Messages are closed'"
+            (keydown)="onKey($event)"
+          ></textarea>
+          <button
+            type="button"
+            class="offer-btn"
+            [disabled]="!t.canOffer"
+            (click)="makeOffer()"
+            [attr.title]="t.canOffer ? null : 'Offers are closed for this chat.'"
+          >
+            <lucide-icon [img]="i.CircleDollarSign" [size]="18" aria-hidden="true" /> Offer
+          </button>
+          <button
+            type="submit"
+            class="send"
+            aria-label="Send"
+            [disabled]="!t.canSend || !text.value.trim()"
+          >
+            <lucide-icon [img]="i.Send" [size]="18" />
+          </button>
+        </div>
+        @if (textLength() > textMax - 150) {
+          <p class="count num" [class.over]="textLength() >= textMax">
+            {{ textLength() }} / {{ textMax }}
+          </p>
+        }
+      </form>
+    }
+  </section>
+} @else if (loadError(); as e) {
+  <empty-state heading="Conversation unavailable" [message]="e">
+    <a glass-button size="sm" [routerLink]="backLink()">Back to chats</a>
+  </empty-state>
+} @else {
+  <div class="chat glass loading">
+    <skeleton height="64px" /><skeleton [lines]="6" height="40px" />
+  </div>
+}

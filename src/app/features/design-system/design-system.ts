@@ -138,10 +138,10 @@ export class DesignSystem {
   ];
 
   protected toastDemo(kind: 'success' | 'error' | 'warning' | 'info'): void {
-    if (kind === 'success') this.toast.success('Seed Fund debited SLE 200.00', 'Phone purchased');
+    if (kind === 'success') this.toast.success('Account debited SLE 200.00', 'Phone purchased');
     else if (kind === 'error')
       this.toast.show(
-        'Device Purchasing Seed Fund balance (SLE 120.00) is insufficient for SLE 200.00.',
+        'CircuLedger Account balance (SLE 120.00) is insufficient for SLE 200.00.',
         'error',
         { title: 'Insufficient funds', traceId: '0HNPMDNJ07FKT:00000001' },
       );

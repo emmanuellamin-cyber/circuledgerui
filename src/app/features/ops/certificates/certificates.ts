@@ -22,8 +22,8 @@ import {
 import { errorMessage } from '../../../core/api/api-error';
 import { CertificatesApi } from '../../../core/api/commerce.api';
 import type { Certificate } from '../../../core/api/types';
-import { AuthService } from '../../../core/auth/auth.service';
-import { POLICY } from '../../../core/auth/roles';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { formatDateTime, relativeTime } from '../../../core/format/format';
 import { useAction } from '../../../core/state/action';
 import { urlQuery } from '../../../core/state/url-query';
@@ -167,15 +167,31 @@ export class CertificatesList {
             variant="primary"
             type="button"
             [loading]="pdf.busy()"
+            [disabled]="!can.download()"
+            [attr.title]="can.download() ? null : noAccess"
             (click)="downloadPdf(c)"
           >
             <lucide-icon [img]="i.Download" [size]="16" aria-hidden="true" /> PDF
           </button>
-          <button glass-button type="button" [loading]="qr.busy()" (click)="downloadQr(c)">
+          <button
+            glass-button
+            type="button"
+            [loading]="qr.busy()"
+            [disabled]="!can.download()"
+            [attr.title]="can.download() ? null : noAccess"
+            (click)="downloadQr(c)"
+          >
             <lucide-icon [img]="i.QrCode" [size]="16" aria-hidden="true" /> QR label
           </button>
-          @if (isAdmin() && !c.isRevoked) {
-            <button glass-button variant="danger" type="button" (click)="revoke(c)">
+          @if (!c.isRevoked) {
+            <button
+              glass-button
+              variant="danger"
+              type="button"
+              [disabled]="!can.revoke()"
+              [attr.title]="can.revoke() ? null : noAccess"
+              (click)="revoke(c)"
+            >
               <lucide-icon [img]="i.ShieldX" [size]="16" aria-hidden="true" /> Revoke
             </button>
           }
@@ -232,7 +248,9 @@ export class CertificatesList {
           heading="QR code"
           subheading="For stickers and labels. Points to the verification URL."
         >
-          @if (qrUrl(); as src) {
+          @if (!can.download()) {
+            <p class="muted small">{{ noAccess }}</p>
+          } @else if (qrUrl(); as src) {
             <img
               class="qr"
               [src]="src"
@@ -281,12 +299,16 @@ export class CertificateDetail {
   readonly certificateNumber = input.required<string>();
   private readonly certs = inject(CertificatesApi);
   private readonly modal = inject(ModalService);
-  private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
   private readonly crumbs = inject(BreadcrumbService);
   protected readonly i = { ArrowLeft, Download, QrCode, ShieldX, ExternalLink };
   protected readonly pdf = useAction();
   protected readonly qr = useAction();
-  protected readonly isAdmin = computed(() => this.auth.hasRole(...POLICY.Admin));
+  protected readonly can = {
+    download: computed(() => this.features.has(F.CERTIFICATES_DOWNLOAD)),
+    revoke: computed(() => this.features.has(F.CERTIFICATES_REVOKE)),
+  };
 
   protected readonly cert = rxResource({
     params: () => this.certificateNumber(),
@@ -302,7 +324,7 @@ export class CertificateDetail {
     // Protected image: blob fetch with the auth header, then an object URL (§5).
     effect(() => {
       const no = this.cert.value()?.certificateNumber;
-      if (!no) return;
+      if (!no || !this.can.download()) return;
       this.certs
         .qrObjectUrl(no)
         .then((url) => {

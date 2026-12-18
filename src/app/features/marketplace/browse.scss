@@ -8,7 +8,7 @@
   }
 }
 /**
- * Filters in a fixed order (Search, Type, Brand, Grade, Min/Max SLE, Sort) on a grid, so rows
+ * Filters in a fixed order (Search, Type, Brand, Seller, Grade, Min/Max SLE, Sort) on a grid, so rows
  * line up instead of wrapping unevenly like the shared flex `.filter-bar`.
  * Phone: 2 columns · tablet: 4 · desktop: Search to Max SLE on one row of 8.
  */
@@ -178,6 +178,21 @@
 }
 .trust {
   flex-wrap: wrap;
+}
+/* B1: who sells it. Vendor items add an "ID verified" badge. */
+.seller {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: var(--fs-xs);
+}
+.verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--success);
+  font-weight: 650;
 }
 
 /*

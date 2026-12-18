@@ -4,14 +4,17 @@ import {
   Component,
   ElementRef,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Observable } from 'rxjs';
+import { Observable, catchError, map, of } from 'rxjs';
+import { NegotiationsApi } from '../../../core/api/negotiations.api';
 import { DropOffApi } from '../../../core/api/admin.api';
-import { FundsApi, PricingApi } from '../../../core/api/commerce.api';
+import { FundsApi, PaymentsApi, PricingApi } from '../../../core/api/commerce.api';
 import { DevicesApi } from '../../../core/api/devices.api';
 import { IntakeApi } from '../../../core/api/intake.api';
 import type {
@@ -25,11 +28,14 @@ import type {
 import {
   DEVICE_CONDITIONS,
   DEVICE_CONDITION_LABELS,
+  conditionText,
   PAYOUT_METHODS,
   PAYOUT_METHOD_LABELS,
   options,
 } from '../../../core/enums/labels';
 import { formatSle } from '../../../core/format/format';
+import { F } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { useAction } from '../../../core/state/action';
 import {
   GlassButton,
@@ -256,7 +262,7 @@ export class ReasonDialog {
           label="Assessed condition"
           formControlName="assessedCondition"
           [options]="conditions"
-          [hint]="'Seller said: ' + conditionLabels[data.reportedCondition]"
+          [hint]="'Seller said: ' + sellerSaid"
         />
         @if (action.error(); as e) {
           <p class="form-error full" role="alert">{{ e }}</p>
@@ -283,7 +289,10 @@ export class ReceiveDialog {
   private readonly intake = inject(IntakeApi);
   private readonly dropOffs = inject(DropOffApi);
   protected readonly action = useAction();
-  protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
+  protected readonly sellerSaid = conditionText(
+    this.data.reportedCondition,
+    this.data.conditionDetails,
+  );
   protected readonly conditions = withAll(
     options(DEVICE_CONDITIONS, DEVICE_CONDITION_LABELS),
     "Keep seller's value",
@@ -333,8 +342,11 @@ export class ReceiveDialog {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * POST /devices/{id}/purchase. Shows the pricing-matrix quote and the Seed Fund balance first
- * (§8.8 UX tip). The price is debited from the Seed Fund.
+ * POST /devices/{id}/purchase (§8.8). The seller names their own price (`device.askingPriceSle`);
+ * the dialog starts from it and staff can change it, which is sent as `agreedPriceSle`. Only when
+ * the seller gave no price does it fall back to the pricing matrix. Sellers are paid by mobile money
+ * through Monime only (no cash): the payout comes out of the Monime financial account, whose live
+ * balance is shown alongside and is what the API checks the price against.
  */
 @Component({
   selector: 'purchase-dialog',
@@ -348,38 +360,60 @@ export class ReceiveDialog {
     >
       <div class="summary">
         <div>
-          <span class="k">Matrix price</span>
-          <strong class="num">{{ quoteText() }}</strong>
-          <span class="s">{{ conditionLabels[data.condition] }}</span>
+          @if (asking !== null) {
+            <span class="k">Seller asks</span>
+            <strong class="num">{{ money(asking) }}</strong>
+            <span class="s">{{ conditionLabel }} · their own price</span>
+          } @else {
+            <span class="k">Matrix price</span>
+            <strong class="num">{{ quoteText() }}</strong>
+            <span class="s">{{ conditionLabel }} · the seller gave no price</span>
+          }
         </div>
         <div>
-          <span class="k">Seed Fund balance</span>
+          <span class="k">Monime balance</span>
           <strong class="num">{{ balanceText() }}</strong>
           @if (after() !== null) {
             <span class="s" [class.neg]="after()! < 0">After purchase: {{ afterText() }}</span>
           }
         </div>
       </div>
+      @if (chatPrice() !== null) {
+        <p class="banner ok" role="status">
+          Price agreed in chat with the seller: {{ money(chatPrice()) }}. It is paid automatically;
+          leave the amount as it is.
+        </p>
+      }
+      @if (balanceError(); as err) {
+        <p class="banner warn" role="status">Monime balance unavailable: {{ err }}</p>
+      }
       <form id="purchase-form" [formGroup]="form" (ngSubmit)="submit()" class="form-grid">
         <glass-select label="Payout method" formControlName="payoutMethod" [options]="methods" />
         <glass-input
-          label="Agreed price (SLE)"
+          label="Price to pay (SLE)"
           type="number"
           inputmode="decimal"
           formControlName="agreedPriceSle"
-          [optional]="true"
-          hint="Leave empty to use the matrix price."
+          [required]="asking === null && quote.value()?.priceSle === null"
+          [hint]="priceHint()"
           [min]="0.01"
           step="0.01"
         />
-        <glass-input
-          class="full"
-          label="Payout reference"
-          formControlName="payoutReference"
-          [optional]="true"
-          [maxlength]="100"
-          hint="Mobile-money transaction ID, if already paid."
-        />
+        @if (paymentsOff()) {
+          <p class="banner warn full" role="status">
+            Monime is switched off on the API, so sellers can't be paid and purchases are
+            unavailable.
+          </p>
+        } @else if (!monimePays()) {
+          <p class="banner warn full" role="status">
+            Monime has no provider set up for {{ methodLabel() }}. Choose another payout method.
+          </p>
+        } @else {
+          <p class="banner info full">
+            Monime sends the money to the seller's {{ methodLabel() }} wallet as soon as you buy.
+            The payout settles itself when Monime confirms it.
+          </p>
+        }
         @if (action.error(); as e) {
           <p class="form-error full" role="alert">{{ e }}</p>
         }
@@ -392,6 +426,7 @@ export class ReceiveDialog {
           type="submit"
           form="purchase-form"
           [loading]="action.busy()"
+          [disabled]="paymentsOff() || !monimePays()"
         >
           Buy for {{ priceText() }}
         </button>
@@ -432,36 +467,117 @@ export class PurchaseDialog {
   private readonly devices = inject(DevicesApi);
   private readonly pricing = inject(PricingApi);
   private readonly funds = inject(FundsApi);
+  private readonly payments = inject(PaymentsApi);
+  private readonly features = inject(FeatureService);
+  private readonly negotiations = inject(NegotiationsApi);
   protected readonly action = useAction();
-  protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
+  protected readonly conditionLabel = conditionText(
+    this.data.condition,
+    this.data.conditionDetails,
+  );
   protected readonly methods = options(PAYOUT_METHODS, PAYOUT_METHOD_LABELS);
 
-  private readonly quote = rxResource({
-    stream: () => this.pricing.quote(this.data.brand, this.data.condition),
+  /** The seller's own price from their sell request; `null` if they gave none. */
+  protected readonly asking = this.data.askingPriceSle ?? null;
+  /** The pricing matrix is only the fallback for a seller who gave no price. */
+  protected readonly quote = rxResource({
+    params: () => (this.asking === null ? this.data : undefined),
+    stream: ({ params: d }) => this.pricing.quote(d.brand, d.condition),
   });
-  private readonly fundsRes = rxResource({ stream: () => this.funds.overview({ pageSize: 1 }) });
+  /** The balance preview needs FUNDS_VIEW; without it the dialog just omits the balance. */
+  private readonly fundsRes = rxResource({
+    params: () => this.features.has(F.FUNDS_VIEW) || undefined,
+    stream: () => this.funds.overview({ pageSize: 1 }),
+  });
 
   protected readonly form = new FormGroup({
     payoutMethod: new FormControl<PayoutMethod>('OrangeMoney', { nonNullable: true }),
-    agreedPriceSle: new FormControl('', {
+    // Prefilled with the seller's asking price (§8.8); a changed value is sent as agreedPriceSle.
+    agreedPriceSle: new FormControl(this.asking === null ? '' : String(this.asking), {
       nonNullable: true,
       validators: [Validators.min(0.01), Validators.max(99999.99)],
     }),
-    payoutReference: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.maxLength(100)],
-    }),
   });
   private readonly agreed = toSignal(this.form.controls.agreedPriceSle.valueChanges, {
-    initialValue: '',
+    initialValue: this.form.controls.agreedPriceSle.value,
   });
-
-  private readonly balance = computed(
-    () => this.fundsRes.value()?.funds.find((f) => f.type === 'SeedFund')?.balanceSle ?? null,
+  /**
+   * A price agreed in the negotiation chat (NEGOTIATION_CHAT_FRONTEND §1): the API pays it
+   * automatically when no agreedPriceSle is sent. Matched by the device's intake reference.
+   */
+  private readonly chatDeal = rxResource({
+    params: () =>
+      this.features.has(F.NEGOTIATIONS_MANAGE) && this.data.intakeReference
+        ? this.data.intakeReference
+        : undefined,
+    stream: ({ params: ref }) =>
+      this.negotiations
+        .hub({ subjectType: 'Intake', status: 'Agreed', hubOnly: true, pageSize: 100 })
+        .pipe(
+          map((p) => p.items.find((n) => n.subject.code === ref)?.agreedPriceSle ?? null),
+          catchError(() => of(null)),
+        ),
+  });
+  protected readonly chatPrice = computed(() => this.chatDeal.value() ?? null);
+  /** What the API pays when no agreed price is sent: the chat price, the asking price, else the matrix. */
+  private readonly basePrice = computed(
+    () => this.chatPrice() ?? this.asking ?? this.quote.value()?.priceSle ?? null,
   );
+
+  constructor() {
+    // A chat-agreed price replaces the prefill, unless staff already typed one.
+    effect(() => {
+      const deal = this.chatPrice();
+      if (deal === null) return;
+      untracked(() => {
+        const c = this.form.controls.agreedPriceSle;
+        if (!c.dirty) c.setValue(String(deal));
+      });
+    });
+    // No asking price: prefill from the matrix once it loads, unless staff already typed a price.
+    effect(() => {
+      const matrix = this.quote.value()?.priceSle;
+      if (this.asking !== null || matrix === null || matrix === undefined) return;
+      untracked(() => {
+        const c = this.form.controls.agreedPriceSle;
+        if (!c.dirty && c.value === '') c.setValue(String(matrix));
+      });
+    });
+  }
+  private readonly method = toSignal(this.form.controls.payoutMethod.valueChanges, {
+    initialValue: this.form.controls.payoutMethod.value,
+  });
+  /** Monime pays mobile-money payouts automatically when the API has it switched on. */
+  private readonly paymentsConfig = rxResource({
+    stream: () => this.payments.config().pipe(catchError(() => of(null))),
+  });
+  protected readonly monimePays = computed(
+    () => !!this.paymentsConfig.value()?.payoutMethods.includes(this.method()),
+  );
+  /** Config read and Monime off: purchases are refused (409 `payments_disabled`). */
+  protected readonly paymentsOff = computed(() => this.paymentsConfig.value()?.enabled === false);
+  protected readonly methodLabel = computed(() => PAYOUT_METHOD_LABELS[this.method()]);
+
+  /** The API checks purchases against Monime's live balance (less payouts not yet sent). */
+  private readonly balance = computed(() => this.fundsRes.value()?.account.balanceSle ?? null);
+  protected readonly balanceError = computed(() => {
+    const a = this.fundsRes.value()?.account;
+    return a && a.balanceSle === null ? (a.error ?? 'unknown error') : null;
+  });
   private readonly price = computed(() => {
     const a = Number(this.agreed());
-    return this.agreed() !== '' && a > 0 ? a : (this.quote.value()?.priceSle ?? null);
+    return this.agreed() !== '' && a > 0 ? a : this.basePrice();
+  });
+  protected readonly priceHint = computed(() => {
+    const deal = this.chatPrice();
+    if (deal !== null) return `Agreed in chat: ${formatSle(deal)}.`;
+    if (this.asking !== null) {
+      return `Seller asks ${formatSle(this.asking)}. Change it only if you agreed a different price.`;
+    }
+    if (this.quote.isLoading()) return 'Loading the matrix price…';
+    return this.quote.value()?.priceSle === null
+      ? 'The seller gave no price and the matrix has none: enter the agreed price.'
+      : 'Matrix price: the seller gave no price.';
   });
   protected readonly after = computed(() => {
     const b = this.balance();
@@ -482,23 +598,32 @@ export class PurchaseDialog {
   protected readonly priceText = computed(() =>
     this.price() === null ? 'agreed price' : formatSle(this.price()),
   );
+  protected money(v: number | null): string {
+    return formatSle(v);
+  }
 
   async submit(): Promise<void> {
     this.form.markAllAsTouched();
     if (this.form.invalid) return;
     const v = this.form.getRawValue();
+    const typed = v.agreedPriceSle === '' ? null : Number(v.agreedPriceSle);
+    // Same as the seller's asking price (or the matrix fallback) → let the API apply it itself.
+    const agreedPriceSle = typed === null || typed === this.basePrice() ? null : typed;
     const purchase = await this.action.run(
       this.devices.purchase(this.data.id, {
         payoutMethod: v.payoutMethod,
-        agreedPriceSle: v.agreedPriceSle === '' ? null : Number(v.agreedPriceSle),
-        payoutReference: v.payoutReference.trim() || null,
+        agreedPriceSle,
       }),
       {
         form: this.form,
-        success: 'Phone purchased. The seller gets an SMS.',
+        success: 'Phone purchased. Monime is paying the seller; they also get an SMS.',
         messages: {
           already_purchased: 'This device was already bought. Refresh the page.',
-          no_price: 'No price in the matrix for this brand and condition. Enter an agreed price.',
+          no_price:
+            'The seller gave no price and the matrix has none for this brand and condition. Enter the agreed price.',
+          insufficient_funds: `The Monime balance is too low (${formatSle(this.balance())}). Deposit money into the Monime account first.`,
+          payments_disabled: 'Monime is switched off on the API, so sellers cannot be paid.',
+          payout_method_unavailable: `Monime has no provider set up for ${this.methodLabel()}.`,
         },
       },
     );
@@ -508,27 +633,46 @@ export class PurchaseDialog {
 
 // ---------------------------------------------------------------------------------------------
 
-/** PUT /devices/{id}/purchase/payout. Reference required when Paid; Paid is final. */
+/**
+ * PUT /devices/{id}/purchase/payout. Monime settles mobile-money payouts itself (webhook), so for
+ * those staff can only retry a failed one (Failed → Pending), which sends it out through Monime
+ * again. Older cash purchases are still recorded by hand: reference required when Paid; Paid is final.
+ */
 @Component({
   selector: 'payout-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, GlassModal, GlassInput, GlassSelect, GlassButton],
   template: `
     <glass-modal
-      heading="Record payout"
+      [heading]="byMonime ? 'Retry payout' : 'Record payout'"
       [description]="data.trackingId + ' · ' + paid()"
       (closed)="ref.close()"
     >
       <form id="payout-form" [formGroup]="form" (ngSubmit)="submit()" class="form-grid">
-        <glass-select label="Result" formControlName="status" [options]="statuses" />
-        <glass-input
-          label="Payout reference"
-          formControlName="payoutReference"
-          [maxlength]="100"
-          placeholder="OM-TXN-445566"
-          hint="Required when paid."
-        />
-        <p class="banner info full">Once marked Paid, the payout can't be changed.</p>
+        @if (byMonime) {
+          <p class="banner info full">
+            Monime sends {{ amount() }} to the seller's {{ methodLabel }} wallet again. The price is
+            held from the Monime balance until Monime confirms the payout.
+          </p>
+        } @else {
+          <glass-select label="Result" formControlName="status" [options]="statuses" />
+          <glass-input
+            label="Payout reference"
+            formControlName="payoutReference"
+            [maxlength]="100"
+            placeholder="OM-TXN-445566"
+            hint="Required when paid."
+          />
+          <p class="banner info full">
+            @if (form.controls.status.value === 'Failed') {
+              The {{ amount() }} held for this payout goes back to the account. You can retry later.
+            } @else if (data.purchase?.payoutStatus === 'Failed') {
+              {{ amount() }} is taken from the account again.
+            } @else {
+              An older cash purchase. Once marked Paid, the payout can't be changed.
+            }
+          </p>
+        }
         @if (action.error(); as e) {
           <p class="form-error full" role="alert">{{ e }}</p>
         }
@@ -542,7 +686,7 @@ export class PurchaseDialog {
           form="payout-form"
           [loading]="action.busy()"
         >
-          Save
+          {{ byMonime ? 'Retry through Monime' : 'Save' }}
         </button>
       </ng-container>
     </glass-modal>
@@ -553,16 +697,32 @@ export class PayoutDialog {
   protected readonly ref = inject<DialogRef<Purchase>>(DialogRef);
   private readonly devices = inject(DevicesApi);
   protected readonly action = useAction();
-  protected readonly statuses: SelectOption<PayoutStatus>[] = [
-    { value: 'Paid', label: 'Paid' },
-    { value: 'Failed', label: 'Failed' },
-  ];
+  /** Everything but older cash purchases is paid, and settled, by Monime. */
+  protected readonly byMonime = this.data.purchase?.payoutMethod !== 'Cash';
+  protected readonly methodLabel = this.data.purchase
+    ? PAYOUT_METHOD_LABELS[this.data.purchase.payoutMethod]
+    : '—';
+  /** After a Failed payout the money is back in the account: retry holds it again or pays it. */
+  protected readonly statuses: SelectOption<PayoutStatus>[] =
+    this.data.purchase?.payoutStatus === 'Failed'
+      ? [
+          { value: 'Pending', label: 'Retry: hold again (Pending)' },
+          { value: 'Paid', label: 'Paid' },
+        ]
+      : [
+          { value: 'Paid', label: 'Paid' },
+          { value: 'Failed', label: 'Failed' },
+        ];
   protected readonly paid = signal(
-    `${formatSle(this.data.purchase?.paidPriceSle)} by ${this.data.purchase ? PAYOUT_METHOD_LABELS[this.data.purchase.payoutMethod] : '—'}`,
+    `${formatSle(this.data.purchase?.paidPriceSle)} by ${this.methodLabel}`,
   );
 
+  protected readonly amount = signal(formatSle(this.data.purchase?.paidPriceSle));
   protected readonly form = new FormGroup({
-    status: new FormControl<PayoutStatus>('Paid', { nonNullable: true }),
+    status: new FormControl<PayoutStatus>(
+      this.byMonime || this.data.purchase?.payoutStatus === 'Failed' ? 'Pending' : 'Paid',
+      { nonNullable: true },
+    ),
     payoutReference: new FormControl('', {
       nonNullable: true,
       validators: [Validators.maxLength(100)],
@@ -571,20 +731,33 @@ export class PayoutDialog {
 
   async submit(): Promise<void> {
     const v = this.form.getRawValue();
-    if (v.status === 'Paid' && !v.payoutReference.trim()) {
+    if (!this.byMonime && v.status === 'Paid' && !v.payoutReference.trim()) {
       this.form.controls.payoutReference.setErrors({ required: true });
       this.form.controls.payoutReference.markAsTouched();
       return;
     }
     const res = await this.action.run(
       this.devices.updatePayout(this.data.id, {
-        status: v.status,
-        payoutReference: v.payoutReference.trim() || null,
+        status: this.byMonime ? 'Pending' : v.status,
+        payoutReference: this.byMonime ? null : v.payoutReference.trim() || null,
       }),
       {
         form: this.form,
-        success: 'Payout recorded.',
-        messages: { payout_completed: 'This payout is already marked Paid.' },
+        success: this.byMonime
+          ? 'Payout sent to Monime again.'
+          : v.status === 'Failed'
+            ? `Payout failed: ${this.amount()} returned to the account.`
+            : 'Payout recorded.',
+        messages: {
+          payout_completed: 'This payout is already marked Paid.',
+          payout_in_progress: 'Monime is still sending this payout; its result will update it.',
+          payout_managed_by_monime:
+            'Monime settles mobile-money payouts. You can only retry a failed one.',
+          payments_disabled: 'Monime is switched off on the API, so the seller cannot be paid.',
+          payout_method_unavailable: `Monime has no provider set up for ${this.methodLabel}.`,
+          insufficient_funds:
+            'The Monime balance is too low to pay this out again. Deposit money into the Monime account first.',
+        },
       },
     );
     if (res) this.ref.close(res);

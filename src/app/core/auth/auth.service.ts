@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiService, v1Url } from '../api/api.service';
 import type { AuthResponse, LoginRequest, RegisterRequest, Role, UserProfile } from '../api/types';
-import { hasAnyRole, primaryWorkspace, workspacesFor } from './roles';
+import { hasAnyRole } from './roles';
 
 export const REFRESH_KEY = 'cl.refresh';
 export const USER_KEY = 'cl.user';
@@ -47,8 +47,6 @@ export class AuthService {
   readonly user = this.profile.asReadonly();
   readonly roles = computed<readonly Role[]>(() => this.profile()?.roles ?? []);
   readonly isAuthenticated = computed(() => this.token() !== null && this.profile() !== null);
-  readonly primaryWorkspace = computed(() => primaryWorkspace(this.roles()));
-  readonly workspaces = computed(() => workspacesFor(this.roles()));
 
   accessToken(): string | null {
     return this.token();

@@ -29,6 +29,8 @@ import {
   options,
 } from '../../../core/enums/labels';
 import { formatDate } from '../../../core/format/format';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { useAction } from '../../../core/state/action';
 import {
   EmptyState,
@@ -406,17 +408,33 @@ type Tab = 'training' | 'jobs';
     >
       <ng-container page-actions>
         @if (tab() === 'training') {
-          <button glass-button variant="primary" type="button" (click)="newCycle()">
+          <button
+            glass-button
+            variant="primary"
+            type="button"
+            [disabled]="!can.createCycle()"
+            [attr.title]="can.createCycle() ? null : noAccess"
+            (click)="newCycle()"
+          >
             <lucide-icon [img]="i.Plus" [size]="16" aria-hidden="true" /> New cycle
           </button>
         } @else {
-          <button glass-button variant="primary" type="button" (click)="newJob()">
+          <button
+            glass-button
+            variant="primary"
+            type="button"
+            [disabled]="!can.createJob()"
+            [attr.title]="can.createJob() ? null : noAccess"
+            (click)="newJob()"
+          >
             <lucide-icon [img]="i.Plus" [size]="16" aria-hidden="true" /> Record job
           </button>
         }
       </ng-container>
     </page-header>
-    <glass-tabs [tabs]="tabs" [(selected)]="tab" ariaLabel="Training or jobs" />
+    @if (tabs().length > 1) {
+      <glass-tabs [tabs]="tabs()" [(selected)]="tab" ariaLabel="Training or jobs" />
+    }
 
     @if (tab() === 'training') {
       <div class="split block">
@@ -459,11 +477,21 @@ type Tab = 'training' | 'jobs';
           [subheading]="selected() ? 'Trainees in this cycle' : 'Choose a cycle'"
         >
           @if (selected(); as c) {
-            <button card-actions glass-button size="sm" type="button" (click)="enroll(c)">
+            <button
+              card-actions
+              glass-button
+              size="sm"
+              type="button"
+              [disabled]="!can.enroll()"
+              [attr.title]="can.enroll() ? null : noAccess"
+              (click)="enroll(c)"
+            >
               <lucide-icon [img]="i.Plus" [size]="14" aria-hidden="true" /> Enroll
             </button>
           }
-          @if (selected()) {
+          @if (selected() && !can.viewEnrollments()) {
+            <p class="muted small">{{ noAccess }}</p>
+          } @else if (selected()) {
             @if (enrollments.value()?.length) {
               <table class="data">
                 <caption class="sr-only">
@@ -498,7 +526,14 @@ type Tab = 'training' | 'jobs';
                         }
                       </td>
                       <td class="r">
-                        <button glass-button size="sm" type="button" (click)="progress(e)">
+                        <button
+                          glass-button
+                          size="sm"
+                          type="button"
+                          [disabled]="!can.editEnrollment()"
+                          [attr.title]="can.editEnrollment() ? null : noAccess"
+                          (click)="progress(e)"
+                        >
                           <lucide-icon [img]="i.Pencil" [size]="13" aria-hidden="true" /> Update
                         </button>
                       </td>
@@ -605,17 +640,37 @@ export class OpsTraining {
   private readonly api = inject(PeopleApi);
   private readonly modal = inject(ModalService);
   protected readonly i = { Plus, GraduationCap, Briefcase, HardHat, Pencil };
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    viewCycles: computed(() => this.features.has(F.TRAINING_CYCLES_VIEW)),
+    createCycle: computed(() => this.features.has(F.TRAINING_CYCLES_CREATE)),
+    viewEnrollments: computed(() => this.features.has(F.TRAINING_ENROLLMENTS_VIEW)),
+    enroll: computed(() => this.features.has(F.TRAINING_ENROLL)),
+    editEnrollment: computed(() => this.features.has(F.TRAINING_ENROLLMENTS_EDIT)),
+    viewJobs: computed(() => this.features.has(F.EMPLOYMENT_VIEW)),
+    createJob: computed(() => this.features.has(F.EMPLOYMENT_CREATE)),
+  };
   protected readonly humanize = humanize;
-  protected readonly tabs: GlassTab<Tab>[] = [
-    { id: 'training', label: 'Training', icon: GraduationCap },
-    { id: 'jobs', label: 'Jobs', icon: Briefcase },
-  ];
-  protected readonly tab = signal<Tab>('training');
-  protected readonly cycles = rxResource({ stream: () => this.api.cycles() });
-  protected readonly jobs = rxResource({ stream: () => this.api.employment() });
+  /** Training needs TRAINING_CYCLES_VIEW, Jobs needs EMPLOYMENT_VIEW; the route needs either. */
+  protected readonly tabs = computed<GlassTab<Tab>[]>(() => [
+    ...(this.can.viewCycles()
+      ? [{ id: 'training' as const, label: 'Training', icon: GraduationCap }]
+      : []),
+    ...(this.can.viewJobs() ? [{ id: 'jobs' as const, label: 'Jobs', icon: Briefcase }] : []),
+  ]);
+  protected readonly tab = signal<Tab>(this.can.viewCycles() ? 'training' : 'jobs');
+  protected readonly cycles = rxResource({
+    params: () => this.can.viewCycles() || undefined,
+    stream: () => this.api.cycles(),
+  });
+  protected readonly jobs = rxResource({
+    params: () => this.can.viewJobs() || undefined,
+    stream: () => this.api.employment(),
+  });
   protected readonly selected = signal<TrainingCycle | null>(null);
   protected readonly enrollments = rxResource({
-    params: () => this.selected()?.id,
+    params: () => (this.can.viewEnrollments() ? this.selected()?.id : undefined),
     stream: ({ params: id }) => this.api.enrollments(id),
   });
 

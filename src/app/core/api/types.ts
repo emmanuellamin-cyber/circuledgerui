@@ -11,20 +11,25 @@ export interface Paged<T> { items: T[]; page: number; pageSize: number; totalCou
 export interface ProblemDetails {
   type?: string; title: string; status: number; detail?: string; instance?: string;
   code?: string; traceId?: string; errors?: Record<string, string[]>;
+  /** Feature 403s: the missing feature, and the alternatives when any one would do. */
+  feature?: string; anyOf?: string[];
 }
 
 // ---------- enums ----------
-export type Role = "Admin" | "OperationsLead" | "Technician" | "FieldAgent" | "Buyer" | "Citizen";
+/** `Vendor` = an independent seller (VENDOR_MARKETPLACE.md), not the Hub's own `Technician` staff. */
+export type Role = "Admin" | "OperationsLead" | "Technician" | "FieldAgent" | "Buyer" | "Citizen" | "Vendor";
 export type Gender = "Unspecified" | "Female" | "Male" | "Other";
 export type DropOffPointType = "Hub" | "SolarMakit" | "Kiosk";
 export type IntakeChannel = "Ussd" | "Sms" | "DropOff" | "AgentPickup" | "Web";
 export type FulfilmentMethod = "DropOff" | "Pickup";
-export type DeviceCondition = "Dead" | "BrokenScreen" | "WorkingFaulty";
+/** `Other` needs `conditionDetails` (what is wrong, 2–160 chars). */
+export type DeviceCondition = "Dead" | "BrokenScreen" | "WorkingFaulty" | "Other";
 export type IntakeStatus = "Pending" | "Scheduled" | "Collected" | "Received" | "Rejected" | "Cancelled";
 export type TransportMode = "Foot" | "Bicycle" | "Motorcycle";
 export type DispatchBatchStatus = "Planned" | "InProgress" | "Completed" | "Cancelled";
 export type DeviceStatus = "Received" | "Purchased" | "Sanitized" | "SanitizationFailed" | "Refurbishing"
   | "Dismantled" | "Disposed" | "Listed" | "Sold";
+/** New purchases are paid by mobile money through Monime only; `Cash` appears only on older purchases. */
 export type PayoutMethod = "Cash" | "OrangeMoney" | "Afrimoney";
 export type PayoutStatus = "Pending" | "Paid" | "Failed";
 export type SanitizationMethod = "FactoryResetOverwrite" | "SamsungKnoxGradeErase" | "CryptographicErase" | "StoragePhysicalDestruction";
@@ -34,12 +39,17 @@ export type ComponentType = "Screen" | "Board" | "Battery" | "Camera" | "Housing
 export type Grade = "A" | "B" | "C" | "Salvage";
 export type ComponentStatus = "InStock" | "Listed" | "Sold" | "Scrapped";
 export type HazardousMaterial = "LithiumBattery" | "Lead" | "Other";
-export type ListingItemType = "RefurbishedDevice" | "Component";
+/** `VendorPhone` / `VendorPart` are listed by independent sellers (VENDOR_MARKETPLACE.md). */
+export type ListingItemType = "RefurbishedDevice" | "Component" | "VendorPhone" | "VendorPart";
 export type ListingStatus = "Draft" | "Published" | "Reserved" | "Sold" | "Withdrawn";
 export type OrderStatus = "Pending" | "Paid" | "Fulfilled" | "Cancelled";
-export type FundType = "SeedFund" | "TrainingFund";
 export type FundTransactionDirection = "Credit" | "Debit";
-export type FundTransactionReason = "Grant" | "DevicePurchase" | "Reinvestment" | "TrainingExpense" | "Adjustment";
+/** `Grant` and `Adjustment` are legacy: no longer written, kept so older rows still read. */
+export type FundTransactionReason ="Grant" | "DevicePurchase" | "Adjustment" | "PayoutRelease" | "Sale";
+export type JournalAccount =
+  | "Account" | "PayoutsPending" | "SalesIncome" | "GrantIncome" | "SellerPayouts" | "Adjustments";
+export type JournalEntryKind =
+  | "Grant" | "PayoutHold" | "PayoutSettled" | "PayoutReleased" | "OrderPayment" | "Adjustment";
 export type EnrollmentStatus = "Enrolled" | "Completed" | "Dropped";
 export type EmploymentType = "FullTime" | "PartTime" | "Stipend" | "Apprenticeship";
 export type InstitutionType = "School" | "Campus" | "Community";
@@ -61,18 +71,27 @@ export type UpsertDropOffPoint = Omit<DropOffPoint, "id">;
 // ---------- intake ----------
 export interface IntakeRequest {
   id: Guid; referenceCode: string; citizenPhoneMasked: string; brand: string; model: string | null;
-  reportedCondition: DeviceCondition; channel: IntakeChannel; fulfilmentMethod: FulfilmentMethod;
+  reportedCondition: DeviceCondition;
+  /** What is wrong, in the seller's words; set when the condition is `Other`. */
+  conditionDetails: string | null;
+  channel: IntakeChannel; fulfilmentMethod: FulfilmentMethod;
   dropOffPointId: Guid | null; dropOffPointName: string | null; pickupArea: string | null;
-  pickupLatitude: number | null; pickupLongitude: number | null; estimatedOfferSle: number | null;
+  pickupLatitude: number | null; pickupLongitude: number | null;
+  /** The seller's own price; `null` when they gave none (and on requests made before sellers named a price). */
+  askingPriceSle: number | null;
   status: IntakeStatus; dispatchBatchId: Guid | null; createdAt: IsoDateTime; scheduledAt: IsoDateTime | null;
   collectedAt: IsoDateTime | null; receivedAt: IsoDateTime | null; closedReason: string | null; deviceTrackingId: string | null;
 }
 export interface CreateIntakeRequest {
   phone: string; brand: string; model?: string | null; condition: DeviceCondition; fulfilmentMethod: FulfilmentMethod;
   dropOffPointId?: Guid | null; pickupArea?: string | null; pickupLatitude?: number | null; pickupLongitude?: number | null; channel?: IntakeChannel;
+  /** > 0, < 100000, max 2 decimals. 400 `errors.AskingPriceSle` otherwise. */
+  askingPriceSle?: number | null;
+  /** Required (2–160 chars) when `condition` is `Other`; at most 160 otherwise. 400 `errors.ConditionDetails`. */
+  conditionDetails?: string | null;
 }
 export interface ReceiveIntakeRequest { dropOffPointId: Guid; imei?: string | null; brand?: string | null; model?: string | null; assessedCondition?: DeviceCondition | null; }
-export interface WalkInIntakeRequest { phone: string; brand: string; model?: string | null; imei?: string | null; condition: DeviceCondition; dropOffPointId: Guid; }
+export interface WalkInIntakeRequest { phone: string; brand: string; model?: string | null; imei?: string | null; condition: DeviceCondition; dropOffPointId: Guid; askingPriceSle?: number | null; conditionDetails?: string | null; }
 
 // ---------- dispatch ----------
 export interface BatchPickup { intakeRequestId: Guid; referenceCode: string; brand: string; condition: DeviceCondition; pickupArea: string | null; latitude: number | null; longitude: number | null; status: IntakeStatus; citizenPhoneMasked: string; collectedAt: IsoDateTime | null; }
@@ -88,6 +107,10 @@ export interface Device {
   isSamsungFlagship: boolean; intakeChannel: IntakeChannel; status: DeviceStatus; recoveryOutcome: RecoveryOutcome | null;
   locationId: Guid | null; locationName: string | null; intakeReference: string | null; certificateNumber: string | null;
   purchase: DevicePurchaseSummary | null; createdAt: IsoDateTime;
+  /** From the sell request; prefill the purchase desk with it. */
+  askingPriceSle: number | null;
+  /** From the sell request: what is wrong when the condition is `Other`. */
+  conditionDetails: string | null;
 }
 export interface PurchaseDeviceRequest { payoutMethod: PayoutMethod; agreedPriceSle?: number | null; payoutReference?: string | null; }
 export interface Purchase { id: Guid; deviceId: Guid; trackingId: string; offeredPriceSle: number; paidPriceSle: number; payoutMethod: PayoutMethod; payoutStatus: PayoutStatus; payoutReference: string | null; payoutCompletedAt: IsoDateTime | null; createdAt: IsoDateTime; }
@@ -108,19 +131,34 @@ export interface HazardousSummary { totalKg: number; lithiumKg: number; leadKg: 
 
 // ---------- marketplace ----------
 export interface ListingPhoto { id: Guid; url: string; contentType: string; sizeBytes: number; sha256: string; uploadedAt: IsoDateTime; isVerified: boolean; verifiedAt: IsoDateTime | null; }
-export interface Listing { id: Guid; listingCode: string; itemType: ListingItemType; title: string; description: string | null; brand: string; model: string | null; isSamsung: boolean; componentType: ComponentType | null; priceSle: number; condition: Grade; warrantyDays: number; status: ListingStatus; publishedAt: IsoDateTime | null; certificateNumber: string | null; certificateVerificationUrl: string | null; photos: ListingPhoto[]; }
+export interface Listing { id: Guid; listingCode: string; itemType: ListingItemType; title: string; description: string | null; brand: string; model: string | null; isSamsung: boolean; componentType: ComponentType | null; priceSle: number; condition: Grade; warrantyDays: number; status: ListingStatus; publishedAt: IsoDateTime | null; certificateNumber: string | null; certificateVerificationUrl: string | null; photos: ListingPhoto[];
+  /** `null` = the Hub's own stock; filled in for an independent seller's item. */
+  seller: ListingSeller | null; }
+/** Who sells a vendor listing (public data only). */
+export interface ListingSeller { vendorId: Guid; displayName: string; vendorType: "Technician" | "PhoneOwner"; location: string | null; kycVerified: boolean; }
 export interface CreateListingRequest { itemType: ListingItemType; deviceId?: Guid | null; componentId?: Guid | null; title: string; description?: string | null; priceSle: number; condition: Grade; warrantyDays: number; }
-export interface ListingSearchQuery { search?: string; brand?: string; itemType?: ListingItemType; componentType?: ComponentType; condition?: Grade; minPrice?: number; maxPrice?: number; samsungOnly?: boolean; status?: ListingStatus; sort?: "newest" | "price_asc" | "price_desc"; page?: number; pageSize?: number; }
+export interface ListingSearchQuery { search?: string; brand?: string; itemType?: ListingItemType; componentType?: ComponentType; condition?: Grade; minPrice?: number; maxPrice?: number; samsungOnly?: boolean; status?: ListingStatus; sort?: "newest" | "price_asc" | "price_desc"; page?: number; pageSize?: number;
+  /** true = independent sellers only, false = the Hub's own stock only. */
+  fromVendors?: boolean; vendorId?: Guid; }
 export interface OrderItem { listingId: Guid; listingCode: string; title: string; priceSle: number; certificateNumber: string | null; }
-export interface ReinvestmentSummary { saleTotalSle: number; seedFundSle: number; trainingFundSle: number; totalReinvestedSle: number; }
-export interface Order { id: Guid; orderNumber: string; buyerUserId: string; status: OrderStatus; totalSle: number; paymentMethod: string | null; paymentReference: string | null; createdAt: IsoDateTime; paidAt: IsoDateTime | null; fulfilledAt: IsoDateTime | null; cancelledAt: IsoDateTime | null; cancellationReason: string | null; items: OrderItem[]; reinvestment: ReinvestmentSummary | null; }
+export interface Order { id: Guid; orderNumber: string; buyerUserId: string; status: OrderStatus; totalSle: number; paymentMethod: string | null; paymentReference: string | null; createdAt: IsoDateTime; paidAt: IsoDateTime | null; fulfilledAt: IsoDateTime | null; cancelledAt: IsoDateTime | null; cancellationReason: string | null; items: OrderItem[]; }
 
-// ---------- funds ----------
-export interface Fund { id: Guid; type: FundType; name: string; balanceSle: number; }
-export interface FundTransaction { id: Guid; fundType: FundType; direction: FundTransactionDirection; amountSle: number; balanceAfterSle: number; reason: FundTransactionReason; referenceType: string; referenceId: string; occurredAt: IsoDateTime; description: string | null; }
-export interface FundsOverview { funds: Fund[]; totalPurchasesSle: number; totalReinvestedSle: number; totalGrantsSle: number; transactions: Paged<FundTransaction>; }
-export interface FundMovementRequest { fund: FundType; reason: "Grant" | "TrainingExpense" | "Adjustment"; amountSle: number; description: string; }
-export interface ReinvestmentRule { id: Guid; name: string; seedFundPercent: number; trainingFundPercent: number; totalPercent: number; isActive: boolean; effectiveFrom: IsoDateTime; }
+// ---------- the account ----------
+/**
+ * The Hub's one account: the Monime financial account (`Monime:FinancialAccountId`). Sales are paid into it by
+ * checkout session, phone purchases are paid out of it by payout. `balanceSle` is Monime's live balance, or `null`
+ * (with `error`) when Monime is off, not configured or unreachable. It is the only balance the API reports.
+ */
+export interface Account { financialAccountId: string | null; name: string | null; currency: string; balanceSle: number | null; fetchedAt: IsoDateTime; error: string | null; }
+export interface FundTransaction { id: Guid; direction: FundTransactionDirection; amountSle: number; balanceAfterSle: number; reason: FundTransactionReason; referenceType: string; referenceId: string; occurredAt: IsoDateTime; description: string | null; journalEntryId: Guid; }
+export interface FundsOverview { account: Account; totalSalesSle: number; totalPurchasesSle: number; heldForPayoutsSle: number; transactions: Paged<FundTransaction>; }
+/** Only `Account` lines carry a `reason`. */
+export interface JournalLine { account: JournalAccount; amountSle: number; reason: FundTransactionReason | null; }
+export interface JournalEntry { id: Guid; kind: JournalEntryKind; referenceType: string; referenceId: string; occurredAt: IsoDateTime; description: string | null; createdBy: string | null; lines: JournalLine[]; }
+export interface TrialBalance {
+  generatedAt: IsoDateTime; accounts: { account: JournalAccount; balanceSle: number }[]; totalSle: number; unbalancedEntries: number;
+  accountBalanceSle: number; accountJournalBalanceSle: number; pendingPayoutsSle: number; isBalanced: boolean;
+}
 
 // ---------- people ----------
 export interface TrainingCycle { id: Guid; name: string; focus: string | null; location: string | null; startDate: IsoDate; endDate: IsoDate | null; enrolledCount: number; completedCount: number; safetyCertifiedCount: number; }
@@ -134,8 +172,10 @@ export interface DashboardKpis {
   generatedAt: IsoDateTime; devicesCollected: TargetMetric; intakeRequestsOpen: number; certificatesIssued: number;
   percentSanitized: number; hazardousKgDiverted: TargetMetric; techniciansTrained: TargetMetric; jobsCreated: TargetMetric;
   schoolsReached: TargetMetric; campusesReached: TargetMetric; awarenessPeopleReached: number; devicePurchasesSle: number;
-  marketplaceRevenueSle: number; ordersPaid: number; totalReinvestedSle: number; seedFundBalanceSle: number;
-  trainingFundBalanceSle: number; samsungSharePercent: number; womenTraineesPercent: number; womenHiresPercent: number;
+  marketplaceRevenueSle: number; ordersPaid: number;
+  /** Live Monime financial account balance (the only balance); `null` when Monime is off or couldn't be read. */
+  accountBalanceSle: number | null;
+  samsungSharePercent: number; womenTraineesPercent: number; womenHiresPercent: number;
   womenInclusionTargetPercent: number; componentsRecovered: number; refurbishedDevicesSold: number;
 }
 export interface TimeSeriesPoint { weekStart: IsoDate; count: number; value: number; }

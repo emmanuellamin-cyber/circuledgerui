@@ -8,6 +8,8 @@ import { PeopleApi } from '../../../core/api/admin.api';
 import type { AwarenessCampaign, CampaignType, InstitutionType } from '../../../core/api/types';
 import { CAMPAIGN_TYPES, INSTITUTION_TYPES, humanize, options } from '../../../core/enums/labels';
 import { formatDate, formatNumber, isoDate } from '../../../core/format/format';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { useAction } from '../../../core/state/action';
 import {
   EmptyState,
@@ -138,7 +140,15 @@ export class CampaignDialog {
       heading="Awareness"
       subheading="Talks, workshops, radio and collection drives in schools, campuses and communities."
     >
-      <button page-actions glass-button variant="primary" type="button" (click)="add()">
+      <button
+        page-actions
+        glass-button
+        variant="primary"
+        type="button"
+        [disabled]="!can.add()"
+        [attr.title]="can.add() ? null : noAccess"
+        (click)="add()"
+      >
         <lucide-icon [img]="i.Plus" [size]="16" aria-hidden="true" /> Log activity
       </button>
     </page-header>
@@ -223,6 +233,11 @@ export class CampaignDialog {
 export class OpsAwareness {
   private readonly api = inject(PeopleApi);
   private readonly modal = inject(ModalService);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    add: computed(() => this.features.has(F.AWARENESS_CREATE)),
+  };
   protected readonly i = { Plus, Megaphone };
   protected readonly humanize = humanize;
   protected readonly list = rxResource({ stream: () => this.api.campaigns() });

@@ -6,6 +6,7 @@ import {
   Battery,
   Briefcase,
   GraduationCap,
+  Globe,
   HandCoins,
   LucideAngularModule,
   LucideIconData,
@@ -57,6 +58,7 @@ export class Landing {
   protected readonly i = {
     ArrowRight,
     BadgeCheck,
+    Globe,
     HandCoins,
     MapPin,
     MessageSquare,

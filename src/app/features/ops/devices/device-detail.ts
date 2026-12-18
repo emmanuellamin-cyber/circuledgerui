@@ -9,13 +9,14 @@ import {
 } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { of } from 'rxjs';
+import { catchError, of } from 'rxjs';
 import { ArrowLeft, HandCoins, LucideAngularModule, Receipt, Store } from 'lucide-angular';
 import { errorMessage } from '../../../core/api/api-error';
+import { PaymentsApi } from '../../../core/api/commerce.api';
 import { DevicesApi } from '../../../core/api/devices.api';
 import type { Device, Listing, Purchase } from '../../../core/api/types';
-import { AuthService } from '../../../core/auth/auth.service';
-import { POLICY } from '../../../core/auth/roles';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import {
   CHANNEL_LABELS,
   DEVICE_CONDITION_LABELS,
@@ -23,6 +24,7 @@ import {
   PAYOUT_METHOD_LABELS,
   SANITIZATION_METHOD_LABELS,
   humanize,
+  conditionText,
 } from '../../../core/enums/labels';
 import { formatDateTime, formatSle } from '../../../core/format/format';
 import {
@@ -63,11 +65,24 @@ export class DeviceDetail {
   private readonly devices = inject(DevicesApi);
   private readonly modal = inject(ModalService);
   private readonly router = inject(Router);
-  private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    purchase: computed(() => this.features.has(F.PURCHASES_CREATE)),
+    payout: computed(() => this.features.has(F.PURCHASES_UPDATE_PAYOUT)),
+    list: computed(() => this.features.has(F.LISTINGS_CREATE)),
+    viewPurchase: computed(() => this.features.has(F.PURCHASES_VIEW)),
+    wipes: computed(() => this.features.has(F.SANITIZATION_VIEW)),
+    history: computed(() => this.features.has(F.LEDGER_DEVICE_HISTORY)),
+    funds: computed(() => this.features.has(F.FUNDS_VIEW)),
+  };
+  private readonly payments = inject(PaymentsApi);
   private readonly crumbs = inject(BreadcrumbService);
 
   protected readonly i = { ArrowLeft, HandCoins, Receipt, Store };
   protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
+  /** "Broken screen", or "Other: no sound" with the seller's own words. */
+  protected readonly cond = conditionText;
   protected readonly statusLabels = DEVICE_STATUS_LABELS;
   protected readonly channelLabels = CHANNEL_LABELS;
   protected readonly payoutLabels = PAYOUT_METHOD_LABELS;
@@ -79,19 +94,37 @@ export class DeviceDetail {
     stream: ({ params: id }) => this.devices.get(id),
   });
   protected readonly history = rxResource({
-    params: () => this.device.value()?.trackingId,
+    params: () => (this.can.history() ? this.device.value()?.trackingId : undefined),
     stream: ({ params: t }) => this.devices.history(t),
   });
   protected readonly wipes = rxResource({
-    params: () => this.device.value()?.id,
+    params: () => (this.can.wipes() ? this.device.value()?.id : undefined),
     stream: ({ params: id }) => this.devices.sanitizations(id),
   });
   protected readonly purchase = rxResource({
-    params: () => (this.device.value()?.purchase ? this.device.value()!.id : undefined),
+    params: () =>
+      this.can.viewPurchase() && this.device.value()?.purchase
+        ? this.device.value()!.id
+        : undefined,
     stream: ({ params: id }) => (id ? this.devices.getPurchase(id) : of(null)),
   });
 
-  protected readonly isOps = computed(() => this.auth.hasRole(...POLICY.Ops));
+  /** Monime payouts for this phone, newest first (empty when Monime is off or the payout is cash). */
+  protected readonly payouts = rxResource({
+    params: () =>
+      this.can.funds() && this.device.value()?.purchase ? this.device.value()!.id : undefined,
+    stream: ({ params: id }) =>
+      this.payments
+        .transfers({ referenceId: id, purpose: 'SellerPayout', pageSize: 5 })
+        .pipe(catchError(() => of(null))),
+  });
+  protected readonly latestPayout = computed(() => this.payouts.value()?.items[0] ?? null);
+  /** While Monime is paying the seller, its result settles the payout: no manual change. */
+  protected readonly monimeBusy = computed(() => {
+    const s = this.latestPayout()?.status;
+    return s === 'Queued' || s === 'Pending' || s === 'Processing';
+  });
+
   protected readonly errorText = computed(() =>
     errorMessage(this.device.error(), 'Could not load this device.'),
   );
@@ -101,15 +134,18 @@ export class DeviceDetail {
     inject(DestroyRef).onDestroy(() => this.crumbs.detail.set(null));
   }
 
-  // §7 device lifecycle (Ops actions; workshop steps are shown as next-step hints)
+  // §7 device lifecycle: the state decides which action shows; features decide if it's enabled.
   protected canPurchase(d: Device): boolean {
-    return this.isOps() && d.status === 'Received';
+    return d.status === 'Received';
   }
   protected canRecordPayout(d: Device): boolean {
-    return this.isOps() && d.purchase?.payoutStatus === 'Pending';
+    // Failed payouts can be retried (§8.8): back to Pending (held again) or straight to Paid.
+    // A payout Monime is still sending is settled by Monime, not by hand.
+    if (this.monimeBusy()) return false;
+    return d.purchase?.payoutStatus === 'Pending' || d.purchase?.payoutStatus === 'Failed';
   }
   protected canList(d: Device): boolean {
-    return this.isOps() && d.status === 'Refurbishing';
+    return d.status === 'Refurbishing';
   }
   protected nextStep(d: Device): string | null {
     switch (d.status) {
@@ -155,5 +191,6 @@ export class DeviceDetail {
     this.device.reload();
     this.history.reload();
     this.purchase.reload();
+    this.payouts.reload();
   }
 }

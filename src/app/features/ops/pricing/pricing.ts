@@ -6,8 +6,8 @@ import { Banknote, LucideAngularModule, Plus } from 'lucide-angular';
 import { errorMessage } from '../../../core/api/api-error';
 import { PricingApi } from '../../../core/api/commerce.api';
 import type { DeviceCondition, PricingRule } from '../../../core/api/types';
-import { AuthService } from '../../../core/auth/auth.service';
-import { POLICY } from '../../../core/auth/roles';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { DEVICE_CONDITIONS, DEVICE_CONDITION_LABELS, options } from '../../../core/enums/labels';
 import { formatSle } from '../../../core/format/format';
 import { useAction } from '../../../core/state/action';
@@ -120,7 +120,7 @@ export class PriceCellDialog {
   }
 }
 
-/** Pricing matrix (§8.9): brands as rows, the three conditions as columns. */
+/** Pricing matrix (§8.9): brands as rows, conditions as columns (Other is the fallback for a seller who gave no price). */
 @Component({
   selector: 'ops-pricing',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -128,13 +128,19 @@ export class PriceCellDialog {
   template: `
     <page-header
       heading="Pricing"
-      subheading="What the Hub pays sellers, by brand and condition. Purchases debit the Seed Fund at these prices."
+      subheading="What the Hub pays sellers, by brand and condition. Purchases are debited from the account at these prices."
     >
-      @if (canEdit()) {
-        <button page-actions glass-button variant="primary" type="button" (click)="edit({})">
-          <lucide-icon [img]="i.Plus" [size]="16" aria-hidden="true" /> Add price
-        </button>
-      }
+      <button
+        page-actions
+        glass-button
+        variant="primary"
+        type="button"
+        [disabled]="!canEdit()"
+        [attr.title]="canEdit() ? null : noAccess"
+        (click)="edit({})"
+      >
+        <lucide-icon [img]="i.Plus" [size]="16" aria-hidden="true" /> Add price
+      </button>
     </page-header>
     <glass-card padding="sm">
       <div [attr.aria-busy]="matrix.isLoading()">
@@ -270,11 +276,12 @@ export class PriceCellDialog {
 export class OpsPricing {
   private readonly api = inject(PricingApi);
   private readonly modal = inject(ModalService);
-  private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
   protected readonly i = { Plus, Banknote };
   protected readonly conditions = DEVICE_CONDITIONS;
   protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
-  protected readonly canEdit = computed(() => this.auth.hasRole(...POLICY.Ops));
+  protected readonly canEdit = computed(() => this.features.has(F.PRICING_EDIT));
   protected readonly matrix = rxResource({ stream: () => this.api.matrix() });
   protected readonly errorText = computed(() => errorMessage(this.matrix.error()));
   /** Named brands alphabetically, the "*" fallback last. */

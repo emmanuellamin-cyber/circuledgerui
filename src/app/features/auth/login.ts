@@ -15,13 +15,8 @@ import { isApiError } from '../../core/api/api-error';
 import { applyProblemToForm } from '../../core/api/problem-mapping';
 import type { Role } from '../../core/api/types';
 import { AuthService } from '../../core/auth/auth.service';
-import {
-  ROLE_LABELS,
-  WORKSPACES,
-  hasAnyRole,
-  homePathFor,
-  safeReturnUrl,
-} from '../../core/auth/roles';
+import { FeatureService } from '../../core/features/feature.service';
+import { ROLE_LABELS, canOpen, workspaceForUrl, safeReturnUrl } from '../../core/auth/roles';
 import { BrandMark, GlassButton, GlassCard, GlassInput } from '../../shared/ui';
 
 interface DemoAccount {
@@ -121,7 +116,10 @@ const MAX_ATTEMPTS = 5;
         </form>
 
         <p class="foot muted">
-          New here? <a routerLink="/register">Create a buyer or seller account</a>
+          New here?
+          <a routerLink="/register" [queryParams]="registerParams()"
+            >Create a buyer or seller account</a
+          >
         </p>
       </glass-card>
 
@@ -237,6 +235,7 @@ export class Login {
   readonly reason = input<string>();
 
   private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
   private readonly router = inject(Router);
 
   protected readonly i = { Mail, KeyRound, LogIn, Lock, Clock, TriangleAlert };
@@ -255,6 +254,12 @@ export class Login {
   protected readonly loading = signal(false);
   protected readonly formError = signal<string | null>(null);
   protected readonly locked = signal(false);
+  /** Keep the way back (e.g. to finish a sale at /sell) when switching to registration. */
+  protected readonly registerParams = computed(() => {
+    const back = safeReturnUrl(this.returnUrl());
+    if (!back) return null;
+    return back === '/sell' ? { type: 'Citizen', returnUrl: back } : { returnUrl: back };
+  });
   /** Client-side count for a friendly warning only; the API is the authority on lockout. */
   private readonly failures = signal(0);
   protected readonly attemptsLeft = computed(() => {
@@ -276,6 +281,7 @@ export class Login {
     try {
       const user = await this.auth.login(this.form.getRawValue());
       this.failures.set(0);
+      await this.features.ensureLoaded();
       await this.router.navigateByUrl(this.destinationFor(user.roles));
     } catch (e) {
       if (isApiError(e) && e.status === 401) {
@@ -302,13 +308,13 @@ export class Login {
     }
   }
 
-  /** Honour `returnUrl` only when the user's roles can open that workspace. */
+  /** Honour `returnUrl` only when the user's features (or roles) open that workspace. */
   private destinationFor(roles: readonly Role[]): string {
     const back = safeReturnUrl(this.returnUrl());
     if (back) {
-      const ws = WORKSPACES.find((w) => back === w.path || back.startsWith(`${w.path}/`));
-      if (!ws || hasAnyRole(roles, ws.roles)) return back;
+      const ws = workspaceForUrl(back);
+      if (!ws || canOpen(ws, roles, (...c) => this.features.has(...c))) return back;
     }
-    return homePathFor(roles);
+    return this.features.homePath();
   }
 }

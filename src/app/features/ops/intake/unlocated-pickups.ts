@@ -6,7 +6,9 @@ import { Crosshair, LucideAngularModule, MapPinCheck } from 'lucide-angular';
 import { errorMessage } from '../../../core/api/api-error';
 import { IntakeApi } from '../../../core/api/intake.api';
 import type { IntakeRequest } from '../../../core/api/types';
-import { DEVICE_CONDITION_LABELS } from '../../../core/enums/labels';
+import { DEVICE_CONDITION_LABELS, conditionText } from '../../../core/enums/labels';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { relativeTime } from '../../../core/format/format';
 import { useAction } from '../../../core/state/action';
 import {
@@ -200,7 +202,7 @@ export class SetLocationDialog {
               <tr>
                 <td data-label="Reference" class="mono">{{ r.referenceCode }}</td>
                 <td data-label="Phone">
-                  {{ r.brand }} · {{ conditionLabels[r.reportedCondition] }}
+                  {{ r.brand }} · {{ cond(r.reportedCondition, r.conditionDetails) }}
                 </td>
                 <td data-label="Area given">{{ r.pickupArea ?? '—' }}</td>
                 <td data-label="Created">{{ ago(r.createdAt) }}</td>
@@ -210,6 +212,8 @@ export class SetLocationDialog {
                     size="sm"
                     variant="primary"
                     type="button"
+                    [disabled]="!canSet()"
+                    [attr.title]="canSet() ? null : noAccess"
                     (click)="setLocation(r)"
                   >
                     Set location
@@ -241,8 +245,13 @@ export class SetLocationDialog {
 export class UnlocatedPickups {
   private readonly intake = inject(IntakeApi);
   private readonly modal = inject(ModalService);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly canSet = computed(() => this.features.has(F.INTAKE_SET_PICKUP_LOCATION));
   protected readonly MapPinCheck = MapPinCheck;
   protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
+  /** "Broken screen", or "Other: no sound" with the seller's own words. */
+  protected readonly cond = conditionText;
   protected readonly list = rxResource({
     stream: () =>
       this.intake.list({ status: 'Pending', fulfilmentMethod: 'Pickup', pageSize: 100 }),

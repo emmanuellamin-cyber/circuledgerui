@@ -11,7 +11,7 @@
       that proves your data is gone, then repair it or recover its parts safely.
     </p>
     <div class="ctas">
-      <a glass-button variant="primary" size="lg" routerLink="/" fragment="sell">
+      <a glass-button variant="primary" size="lg" routerLink="/sell">
         <lucide-icon [img]="i.HandCoins" [size]="19" aria-hidden="true" /> Sell your phone
       </a>
       <a glass-button size="lg" routerLink="/marketplace">
@@ -84,21 +84,36 @@
   <div class="section-head scrim" reveal>
     <p class="eyebrow">Sell your phone</p>
     <h2 id="sell-title">How much is my phone worth?</h2>
-    <p>Get an estimate in seconds, then sell it the way that suits you.</p>
+    <p>
+      You name your price. Check what similar phones go for, then sell it the way that suits you.
+    </p>
   </div>
 
   <div class="sell-grid">
     <glass-card
       padding="lg"
-      heading="Price estimate"
-      subheading="Prices come from the Hub's current price list."
+      heading="Price guide"
+      subheading="A guide from the Hub's price list. When you sell, you enter the amount you want."
       reveal
     >
       <price-quote-widget />
     </glass-card>
 
     <div class="ways" reveal="1">
-      <h3 class="ways-title">Three ways to sell</h3>
+      <h3 class="ways-title">Four ways to sell</h3>
+      <div class="way glass" liquid>
+        <span class="way-icon"><lucide-icon [img]="i.Globe" [size]="22" aria-hidden="true" /></span>
+        <div>
+          <h4>Sell online</h4>
+          <p>
+            The same steps as the USSD menu: brand, condition, your price, then drop-off or pickup.
+            You get a reference code on screen and by SMS.
+          </p>
+          <a class="try" routerLink="/sell"
+            >Start selling <lucide-icon [img]="i.ArrowRight" [size]="14" aria-hidden="true"
+          /></a>
+        </div>
+      </div>
       <div class="way glass" liquid>
         <span class="way-icon"><lucide-icon [img]="i.Phone" [size]="22" aria-hidden="true" /></span>
         <div>
@@ -106,8 +121,8 @@
             Dial <span class="mono code">{{ ussdCode }}</span>
           </h4>
           <p>
-            From any phone, no data needed. Choose your brand and condition, then drop-off or
-            pickup. You get a reference code by SMS.
+            From any phone, no data needed. Choose your brand and condition, type the amount you
+            want, then drop-off or pickup. You get a reference code by SMS.
           </p>
           <a class="try" routerLink="/demo/ussd"
             >Try it in the simulator
@@ -122,8 +137,10 @@
         <div>
           <h4>Send an SMS</h4>
           <p>
-            Text <span class="mono">SELL Samsung SCREEN Kowama</span> with your brand, what's wrong
-            (DEAD, SCREEN or FAULTY) and your area.
+            Text <span class="mono">SELL Samsung SCREEN 250 Kowama</span> with your brand, what's
+            wrong (DEAD, SCREEN, FAULTY or OTHER), your price in SLE and your area. For OTHER, add
+            the problem after a dash:
+            <span class="mono">SELL Tecno OTHER 250 Kowama - no sound</span>.
           </p>
         </div>
       </div>
@@ -132,8 +149,8 @@
         <div>
           <h4>Walk in</h4>
           <p>
-            Bring it to any drop-off point below. Staff check it, agree the price and pay you on the
-            spot.
+            Bring it to any drop-off point below and tell staff your price. They check it, agree the
+            price with you and pay you on the spot.
           </p>
         </div>
       </div>
@@ -171,7 +188,7 @@
       Turn it into money, keep your data safe, and help train young repair technicians.
     </p>
     <div class="ctas">
-      <a glass-button variant="primary" size="lg" routerLink="/" fragment="sell">
+      <a glass-button variant="primary" size="lg" routerLink="/sell">
         Sell your phone <lucide-icon [img]="i.ArrowRight" [size]="18" aria-hidden="true" />
       </a>
       <a glass-button size="lg" routerLink="/register">Create an account</a>

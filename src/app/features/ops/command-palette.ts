@@ -23,8 +23,9 @@ import { firstValueFrom } from 'rxjs';
 import { isApiError } from '../../core/api/api-error';
 import { DevicesApi } from '../../core/api/devices.api';
 import { AuthService } from '../../core/auth/auth.service';
-import { hasAnyRole } from '../../core/auth/roles';
-import { OPS_NAV } from './ops-nav';
+import { F } from '../../core/features/feature-codes';
+import { FeatureService } from '../../core/features/feature.service';
+import { OPS_NAV, navAllowed } from './ops-nav';
 
 interface PaletteItem {
   id: string;
@@ -177,6 +178,7 @@ export class CommandPalette {
   private readonly router = inject(Router);
   private readonly devices = inject(DevicesApi);
   private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
   private readonly box = viewChild.required<ElementRef<HTMLInputElement>>('box');
 
   protected readonly i = { Search, CornerDownLeft };
@@ -187,7 +189,7 @@ export class CommandPalette {
   private readonly screens = computed<PaletteItem[]>(() =>
     OPS_NAV.flatMap((g) =>
       g.items
-        .filter((it) => !it.roles || hasAnyRole(this.auth.roles(), it.roles))
+        .filter((it) => navAllowed(it, this.auth.roles(), (...c) => this.features.has(...c)))
         .map((it) => ({
           id: it.path.replace(/\W/g, '-'),
           label: it.label,
@@ -201,7 +203,8 @@ export class CommandPalette {
   protected readonly items = computed<PaletteItem[]>(() => {
     const q = this.query().trim();
     const lookups: PaletteItem[] = [];
-    if (TRACKING.test(q)) {
+    const can = (code: string) => this.features.has(code);
+    if (TRACKING.test(q) && can(F.DEVICES_VIEW)) {
       lookups.push({
         id: 'dev',
         label: `Open device ${q.toUpperCase()}`,
@@ -209,7 +212,7 @@ export class CommandPalette {
         icon: Smartphone,
         run: () => this.openDevice(q.toUpperCase()),
       });
-    } else if (CERTIFICATE.test(q)) {
+    } else if (CERTIFICATE.test(q) && can(F.CERTIFICATES_VIEW)) {
       lookups.push({
         id: 'cert',
         label: `Open certificate ${q.toUpperCase()}`,
@@ -217,7 +220,7 @@ export class CommandPalette {
         icon: ShieldCheck,
         run: () => this.go(`/ops/certificates/${q.toUpperCase()}`),
       });
-    } else if (REFERENCE.test(q) && /\d/.test(q)) {
+    } else if (REFERENCE.test(q) && /\d/.test(q) && can(F.INTAKE_VIEW)) {
       lookups.push({
         id: 'ref',
         label: `Find intake request ${q.toUpperCase()}`,
@@ -226,7 +229,7 @@ export class CommandPalette {
         run: () => this.go(`/ops/intake?referenceCode=${q.toUpperCase()}`),
       });
     }
-    if (q.length >= 3 && !lookups.length) {
+    if (q.length >= 3 && !lookups.length && can(F.DEVICES_VIEW)) {
       lookups.push({
         id: 'devsearch',
         label: `Search devices for "${q}"`,

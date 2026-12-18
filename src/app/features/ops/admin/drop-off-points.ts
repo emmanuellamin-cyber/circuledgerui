@@ -6,8 +6,8 @@ import { LucideAngularModule, MapPin, Pencil, Plus, Trash2 } from 'lucide-angula
 import { errorMessage } from '../../../core/api/api-error';
 import { DropOffApi } from '../../../core/api/admin.api';
 import type { DropOffPoint, DropOffPointType } from '../../../core/api/types';
-import { AuthService } from '../../../core/auth/auth.service';
-import { POLICY } from '../../../core/auth/roles';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { DROP_OFF_TYPES, DROP_OFF_TYPE_LABELS, options } from '../../../core/enums/labels';
 import { useAction } from '../../../core/state/action';
 import {
@@ -197,11 +197,17 @@ export class DropOffDialog {
       heading="Drop-off points"
       subheading="Hubs, kiosks and Solar Makits where sellers bring phones."
     >
-      @if (canEdit()) {
-        <button page-actions glass-button variant="primary" type="button" (click)="edit(null)">
-          <lucide-icon [img]="i.Plus" [size]="16" aria-hidden="true" /> New point
-        </button>
-      }
+      <button
+        page-actions
+        glass-button
+        variant="primary"
+        type="button"
+        [disabled]="!can.create()"
+        [attr.title]="can.create() ? null : noAccess"
+        (click)="edit(null)"
+      >
+        <lucide-icon [img]="i.Plus" [size]="16" aria-hidden="true" /> New point
+      </button>
     </page-header>
     <div class="filter-bar glass">
       <glass-switch label="Show inactive" [formControl]="includeInactive" />
@@ -250,7 +256,7 @@ export class DropOffDialog {
                   />
                 </td>
                 <td class="r">
-                  @if (canEdit()) {
+                  @if (canManage()) {
                     <div class="row end">
                       <button
                         glass-button
@@ -258,6 +264,8 @@ export class DropOffDialog {
                         type="button"
                         [iconOnly]="true"
                         [attr.aria-label]="'Edit ' + p.name"
+                        [disabled]="!can.edit()"
+                        [attr.title]="can.edit() ? null : noAccess"
                         (click)="edit(p)"
                       >
                         <lucide-icon [img]="i.Pencil" [size]="14" />
@@ -269,6 +277,8 @@ export class DropOffDialog {
                         type="button"
                         [iconOnly]="true"
                         [attr.aria-label]="'Delete ' + p.name"
+                        [disabled]="!can.remove()"
+                        [attr.title]="can.remove() ? null : noAccess"
                         (click)="remove(p)"
                       >
                         <lucide-icon [img]="i.Trash2" [size]="14" />
@@ -303,10 +313,17 @@ export class OpsDropOffPoints {
   private readonly api = inject(DropOffApi);
   private readonly modal = inject(ModalService);
   private readonly toast = inject(ToastService);
-  private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
   protected readonly i = { Plus, Pencil, Trash2, MapPin };
   protected readonly typeLabels = DROP_OFF_TYPE_LABELS;
-  protected readonly canEdit = computed(() => this.auth.hasRole(...POLICY.Ops));
+  protected readonly can = {
+    create: computed(() => this.features.has(F.DROPOFF_POINTS_CREATE)),
+    edit: computed(() => this.features.has(F.DROPOFF_POINTS_EDIT)),
+    remove: computed(() => this.features.has(F.DROPOFF_POINTS_DELETE)),
+  };
+  /** Show the row actions column only when at least one of them could apply. */
+  protected readonly canManage = computed(() => this.can.edit() || this.can.remove());
   protected readonly includeInactive = new FormControl(false, { nonNullable: true });
   private readonly inactive = toSignal(this.includeInactive.valueChanges, { initialValue: false });
   protected readonly list = rxResource({

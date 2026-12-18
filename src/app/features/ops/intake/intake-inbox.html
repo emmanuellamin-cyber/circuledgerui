@@ -3,10 +3,23 @@
   subheading="Every offer to sell a phone: USSD, SMS, web and walk-ins."
 >
   <ng-container page-actions>
-    <button glass-button type="button" (click)="walkIn()">
+    <button
+      glass-button
+      type="button"
+      [disabled]="!can.walkIn()"
+      [attr.title]="can.walkIn() ? null : noAccess"
+      (click)="walkIn()"
+    >
       <lucide-icon [img]="i.UserRoundPlus" [size]="16" aria-hidden="true" /> Walk-in
     </button>
-    <button glass-button variant="primary" type="button" (click)="newRequest()">
+    <button
+      glass-button
+      variant="primary"
+      type="button"
+      [disabled]="!can.create()"
+      [attr.title]="can.create() ? null : noAccess"
+      (click)="newRequest()"
+    >
       <lucide-icon [img]="i.Plus" [size]="16" aria-hidden="true" /> New request
     </button>
   </ng-container>
@@ -57,7 +70,7 @@
               <th scope="col">Phone</th>
               <th scope="col">Channel</th>
               <th scope="col">Fulfilment</th>
-              <th scope="col" class="r">Offer</th>
+              <th scope="col" class="r">Seller asks</th>
               <th scope="col">Status</th>
             </tr>
           </thead>
@@ -76,7 +89,7 @@
                 </td>
                 <td data-label="Phone">
                   {{ r.brand }}{{ r.model ? ' ' + r.model : '' }}
-                  <div class="subtle tiny">{{ conditionLabels[r.reportedCondition] }}</div>
+                  <div class="subtle tiny">{{ cond(r.reportedCondition, r.conditionDetails) }}</div>
                 </td>
                 <td data-label="Channel">{{ channelLabels[r.channel] }}</td>
                 <td data-label="Fulfilment">
@@ -85,7 +98,7 @@
                     {{ r.fulfilmentMethod === 'DropOff' ? r.dropOffPointName : r.pickupArea }}
                   </div>
                 </td>
-                <td data-label="Offer" class="r num">{{ money(r.estimatedOfferSle) }}</td>
+                <td data-label="Seller asks" class="r num">{{ money(r.askingPriceSle) }}</td>
                 <td data-label="Status"><status-pill [status]="r.status" /></td>
               </tr>
             }
@@ -112,7 +125,7 @@
             <button glass-button size="sm" type="button" (click)="clearFilters()">
               Clear filters
             </button>
-          } @else {
+          } @else if (can.create()) {
             <button glass-button size="sm" variant="primary" type="button" (click)="newRequest()">
               New request
             </button>
@@ -142,7 +155,7 @@
           </div>
           <div>
             <dt>Condition</dt>
-            <dd>{{ conditionLabels[r.reportedCondition] }}</dd>
+            <dd>{{ cond(r.reportedCondition, r.conditionDetails) }}</dd>
           </div>
           <div>
             <dt>Seller</dt>
@@ -153,8 +166,8 @@
             <dd>{{ channelLabels[r.channel] }}</dd>
           </div>
           <div>
-            <dt>Estimated offer</dt>
-            <dd class="num">{{ money(r.estimatedOfferSle) }}</dd>
+            <dt>Seller asks</dt>
+            <dd class="num">{{ money(r.askingPriceSle) }}</dd>
           </div>
           <div>
             <dt>{{ r.fulfilmentMethod === 'DropOff' ? 'Drop-off point' : 'Pickup area' }}</dt>
@@ -209,8 +222,10 @@
             <lucide-icon [img]="i.MapPinOff" [size]="16" aria-hidden="true" />
             <span
               >No coordinates, so batching skips it.
-              <a routerLink="/ops/intake/unlocated">Set location</a></span
-            >
+              @if (can.setLocation()) {
+                <a routerLink="/ops/intake/unlocated">Set location</a>
+              }
+            </span>
           </p>
         }
         @if (r.status === 'Scheduled') {
@@ -221,7 +236,14 @@
 
         <div class="row dactions">
           @if (canReceive(r)) {
-            <button glass-button variant="primary" type="button" (click)="receive(r)">
+            <button
+              glass-button
+              variant="primary"
+              type="button"
+              [disabled]="!can.receive()"
+              [attr.title]="can.receive() ? null : noAccess"
+              (click)="receive(r)"
+            >
               Receive at hub
             </button>
           }
@@ -230,14 +252,34 @@
               glass-button
               variant="primary"
               type="button"
+              [disabled]="!can.devices()"
+              [attr.title]="can.devices() ? null : noAccess"
               (click)="openDevice(r.deviceTrackingId)"
             >
               Go to device {{ r.deviceTrackingId }}
             </button>
           }
+          @if (can.negotiate() && r.status !== 'Rejected' && r.status !== 'Cancelled') {
+            <button glass-button type="button" (click)="negotiate(r)">Chat with seller</button>
+          }
           @if (canClose(r)) {
-            <button glass-button type="button" (click)="closeRequest(r, 'cancel')">Cancel</button>
-            <button glass-button variant="danger" type="button" (click)="closeRequest(r, 'reject')">
+            <button
+              glass-button
+              type="button"
+              [disabled]="!can.cancel()"
+              [attr.title]="can.cancel() ? null : noAccess"
+              (click)="closeRequest(r, 'cancel')"
+            >
+              Cancel
+            </button>
+            <button
+              glass-button
+              variant="danger"
+              type="button"
+              [disabled]="!can.reject()"
+              [attr.title]="can.reject() ? null : noAccess"
+              (click)="closeRequest(r, 'reject')"
+            >
               Reject
             </button>
           }

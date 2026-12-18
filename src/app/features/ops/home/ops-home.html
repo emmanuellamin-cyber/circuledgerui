@@ -16,40 +16,44 @@
     >
       <lucide-icon [img]="i.RefreshCw" [size]="15" aria-hidden="true" /> Refresh
     </button>
-    <a glass-button variant="primary" size="sm" routerLink="/ops/reports">Reports</a>
+    @if (can.reports()) {
+      <a glass-button variant="primary" size="sm" routerLink="/ops/reports">Reports</a>
+    }
   </ng-container>
 </page-header>
 
-<!-- Integrity badge -->
-<div class="integrity" aria-live="polite">
-  @if (integrity.isLoading()) {
-    <span class="badge glass glass--subtle"
-      ><span class="spin" aria-hidden="true"></span> Verifying ledger hash chain…</span
-    >
-  } @else if (integrity.value(); as v) {
-    @if (v.isValid) {
-      <span class="badge glass ok">
-        <lucide-icon [img]="i.ShieldCheck" [size]="17" aria-hidden="true" />
-        Ledger integrity verified · <span class="num">{{ num(v.entriesChecked) }}</span> entries
-      </span>
-    } @else {
-      <span class="badge glass bad" role="alert">
-        <lucide-icon [img]="i.Link2" [size]="17" aria-hidden="true" />
-        Ledger chain broken at #{{ v.firstBrokenSequence }}: {{ v.reason }}
-      </span>
+<!-- Integrity badge (LEDGER_VERIFY) -->
+@if (can.verify()) {
+  <div class="integrity" aria-live="polite">
+    @if (integrity.isLoading()) {
+      <span class="badge glass glass--subtle"
+        ><span class="spin" aria-hidden="true"></span> Verifying ledger hash chain…</span
+      >
+    } @else if (integrity.value(); as v) {
+      @if (v.isValid) {
+        <span class="badge glass ok">
+          <lucide-icon [img]="i.ShieldCheck" [size]="17" aria-hidden="true" />
+          Ledger integrity verified · <span class="num">{{ num(v.entriesChecked) }}</span> entries
+        </span>
+      } @else {
+        <span class="badge glass bad" role="alert">
+          <lucide-icon [img]="i.Link2" [size]="17" aria-hidden="true" />
+          Ledger chain broken at #{{ v.firstBrokenSequence }}: {{ v.reason }}
+        </span>
+      }
+    } @else if (integrity.error()) {
+      <span class="badge glass bad">Couldn't verify the ledger.</span>
     }
-  } @else if (integrity.error()) {
-    <span class="badge glass bad">Couldn't verify the ledger.</span>
-  }
-  <button
-    type="button"
-    class="link-btn"
-    (click)="integrity.reload()"
-    [disabled]="integrity.isLoading()"
-  >
-    Check again
-  </button>
-</div>
+    <button
+      type="button"
+      class="link-btn"
+      (click)="integrity.reload()"
+      [disabled]="integrity.isLoading()"
+    >
+      Check again
+    </button>
+  </div>
+}
 
 @if (kpis.error()) {
   <div class="form-error" role="alert">
@@ -93,15 +97,13 @@
     <h2 id="money-h" class="h">Money and activity</h2>
     <div class="kpi-grid">
       <stat-tile
-        label="Seed Fund balance"
-        [value]="money(k.seedFundBalanceSle)"
-        caption="available to buy phones"
-        [icon]="i.Coins"
-      />
-      <stat-tile
-        label="Training Fund balance"
-        [value]="money(k.trainingFundBalanceSle)"
-        caption="for youth training"
+        label="Monime balance"
+        [value]="k.accountBalanceSle === null ? '—' : money(k.accountBalanceSle)"
+        [caption]="
+          k.accountBalanceSle === null
+            ? 'unavailable: Monime is off or unreachable'
+            : 'live: sales in, seller payouts out'
+        "
         [icon]="i.Coins"
       />
       <stat-tile
@@ -115,12 +117,6 @@
         [value]="money(k.marketplaceRevenueSle)"
         [caption]="num(k.ordersPaid) + ' orders paid'"
         [icon]="i.Store"
-      />
-      <stat-tile
-        label="Reinvested"
-        [value]="money(k.totalReinvestedSle)"
-        caption="from sales into the funds"
-        [icon]="i.Coins"
       />
       <stat-tile
         label="Open intake requests"

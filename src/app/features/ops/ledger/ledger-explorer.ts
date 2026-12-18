@@ -13,6 +13,8 @@ import {
   options,
 } from '../../../core/enums/labels';
 import { formatDateTime, formatNumber } from '../../../core/format/format';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { useAction } from '../../../core/state/action';
 import { opt, urlQuery } from '../../../core/state/url-query';
 import {
@@ -53,6 +55,8 @@ import { withAll } from '../shared/ops-dialogs';
         variant="primary"
         type="button"
         [loading]="verifying.busy()"
+        [disabled]="!can.verify()"
+        [attr.title]="can.verify() ? null : noAccess"
         (click)="verify()"
       >
         <lucide-icon [img]="i.ShieldCheck" [size]="16" aria-hidden="true" /> Verify integrity
@@ -205,6 +209,11 @@ import { withAll } from '../shared/ops-dialogs';
 })
 export class LedgerExplorer {
   private readonly ledger = inject(LedgerApi);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    verify: computed(() => this.features.has(F.LEDGER_VERIFY)),
+  };
   protected readonly i = { ShieldCheck, Link2 };
   protected readonly eventLabels = LEDGER_EVENT_LABELS;
   protected readonly entityOptions = withAll(options(LEDGER_ENTITY_TYPES), 'Any entity');

@@ -187,7 +187,7 @@ export class PipelineTimeline {
     },
     {
       title: 'Resell',
-      body: 'Refurbished phones and parts are sold with a warranty. Part of every sale is reinvested in buying phones and training youth.',
+      body: 'Refurbished phones and parts are sold with a warranty. Every sale goes back into the Hub account, which buys the next phones from sellers.',
       icon: Store,
     },
   ];

@@ -23,9 +23,10 @@ import {
 import { errorMessage } from '../../../core/api/api-error';
 import { ListingsApi } from '../../../core/api/commerce.api';
 import type { Listing, ListingPhoto } from '../../../core/api/types';
-import { AuthService } from '../../../core/auth/auth.service';
-import { POLICY } from '../../../core/auth/roles';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { formatDateTime, formatSle } from '../../../core/format/format';
+import { itemTypeText } from '../../../core/enums/vendor-labels';
 import { useAction } from '../../../core/state/action';
 import {
   EmptyState,
@@ -67,11 +68,20 @@ export class ListingDetail {
   private readonly listings = inject(ListingsApi);
   private readonly modal = inject(ModalService);
   private readonly toast = inject(ToastService);
-  private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    edit: computed(() => this.features.has(F.LISTINGS_EDIT)),
+    upload: computed(() => this.features.has(F.LISTINGS_UPLOAD_PHOTO)),
+    verify: computed(() => this.features.has(F.LISTINGS_VERIFY_PHOTO)),
+    publish: computed(() => this.features.has(F.LISTINGS_PUBLISH)),
+    withdraw: computed(() => this.features.has(F.LISTINGS_WITHDRAW)),
+  };
   private readonly crumbs = inject(BreadcrumbService);
 
   protected readonly i = { ArrowLeft, BadgeCheck, Eye, ImagePlus, Pencil, Send, Undo2 };
   protected readonly accept = ACCEPT.join(',');
+  protected readonly typeText = itemTypeText;
   protected readonly listing = rxResource({
     params: () => this.id(),
     stream: ({ params: id }) => this.listings.get(id),
@@ -81,9 +91,9 @@ export class ListingDetail {
   protected readonly verifying = signal<string | null>(null);
   /** Staff photos need a blob fetch with the auth header (§5). photoId → object URL. */
   protected readonly previews = signal<Record<string, string>>({});
-  protected readonly isOps = computed(() => this.auth.hasRole(...POLICY.Ops));
   protected readonly errorText = computed(() => errorMessage(this.listing.error()));
 
+  protected readonly canChats = computed(() => this.features.has(F.NEGOTIATIONS_MANAGE));
   protected readonly hasVerified = computed(
     () => this.listing.value()?.photos.some((p) => p.isVerified) ?? false,
   );

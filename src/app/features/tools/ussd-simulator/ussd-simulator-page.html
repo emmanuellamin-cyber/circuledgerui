@@ -43,7 +43,7 @@
 
         <glass-card
           heading="Demo script"
-          subheading="§10 walkthrough: sell a Samsung for pickup in Towama."
+          subheading="Sell a Samsung (broken screen) at the seller's own price of SLE 250, for pickup in Towama."
           padding="sm"
         >
           <ol class="steps">
@@ -56,6 +56,9 @@
                 [class.done]="demo.step() > n + 1 || demo.state() === 'done'"
               >
                 Reply <span class="mono">{{ e }}</span>
+                @if (e === priceEntry) {
+                  <span class="subtle">(the seller's price in SLE)</span>
+                }
               </li>
             }
           </ol>
@@ -113,7 +116,11 @@
         >
           <ul class="kw">
             <li>
-              <span class="mono">SELL &lt;brand&gt; &lt;DEAD|SCREEN|FAULTY&gt; &lt;area&gt;</span>
+              <span class="mono"
+                >SELL &lt;brand&gt; &lt;DEAD|SCREEN|FAULTY&gt; [&lt;price SLE&gt;]
+                &lt;area&gt;</span
+              >
+              <div class="subtle small">e.g. SELL Samsung SCREEN 250 Kowama market</div>
             </li>
             <li><span class="mono">STATUS &lt;reference&gt;</span></li>
             <li><span class="mono">VERIFY &lt;certificate number&gt;</span></li>
@@ -221,7 +228,7 @@
                           <status-pill [status]="r.status" />
                         </div>
                         <p class="small muted">
-                          {{ conditionLabels[r.reportedCondition] }} ·
+                          {{ cond(r.reportedCondition, r.conditionDetails) }} ·
                           {{
                             r.fulfilmentMethod === 'Pickup'
                               ? 'Pickup: ' + (r.pickupArea ?? '—')
@@ -229,7 +236,7 @@
                           }}
                         </p>
                         <p class="small muted">
-                          Offer {{ r.estimatedOfferSle | sle }} · {{ r.citizenPhoneMasked }} ·
+                          Seller asks {{ r.askingPriceSle | sle }} · {{ r.citizenPhoneMasked }} ·
                           {{ r.createdAt | relativeTime }}
                         </p>
                       } @else {

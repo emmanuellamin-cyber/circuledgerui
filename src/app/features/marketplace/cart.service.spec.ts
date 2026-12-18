@@ -20,6 +20,7 @@ const listing = (id: string, price = 100): Listing => ({
   certificateNumber: 'CDS-2026-000045',
   certificateVerificationUrl: null,
   photos: [],
+  seller: null,
 });
 
 describe('CartService', () => {

@@ -22,6 +22,8 @@ import { errorMessage } from '../../../core/api/api-error';
 import { DashboardApi, LedgerApi } from '../../../core/api/admin.api';
 import type { TargetMetric, TimeSeriesPoint } from '../../../core/api/types';
 import { formatDate, formatNumber, formatSle } from '../../../core/format/format';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import {
   ChartPoint,
   GlassButton,
@@ -70,13 +72,22 @@ const pct = (m: TargetMetric): number => (m.target > 0 ? (m.actual / m.target) *
 export class OpsHome {
   private readonly dashboard = inject(DashboardApi);
   private readonly ledger = inject(LedgerApi);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    verify: computed(() => this.features.has(F.LEDGER_VERIFY)),
+    reports: computed(() => this.features.has(F.REPORTS_EXPORT)),
+  };
   protected readonly i = { RefreshCw, Link2, ShieldCheck, Coins, HandCoins, Store, Inbox };
 
   protected readonly kpis = rxResource({ stream: () => this.dashboard.kpis() });
   protected readonly intake = rxResource({ stream: () => this.dashboard.intakeSeries() });
   protected readonly sales = rxResource({ stream: () => this.dashboard.salesSeries() });
   /** Expensive hash-chain recompute: once per page load, plus the "Check again" button. */
-  protected readonly integrity = rxResource({ stream: () => this.ledger.verify() });
+  protected readonly integrity = rxResource({
+    params: () => this.can.verify() || undefined,
+    stream: () => this.ledger.verify(),
+  });
 
   protected readonly intakeMeasure = signal<IntakeMeasure>('count');
   protected readonly salesMeasure = signal<IntakeMeasure>('value');

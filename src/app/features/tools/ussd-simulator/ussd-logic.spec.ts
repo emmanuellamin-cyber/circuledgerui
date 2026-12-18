@@ -17,6 +17,7 @@ import {
   parseOptions,
   parseUssdResponse,
   segmentMessage,
+  suggestsPrice,
   suggestsText,
 } from './ussd-logic';
 import { CONNECTION_PROBLEM, UssdSessionStore } from './ussd-session.store';
@@ -25,7 +26,7 @@ describe('USSD protocol helpers', () => {
   it('joins the whole input history with "*"', () => {
     expect(historyText([])).toBe('');
     expect(historyText(['1'])).toBe('1');
-    expect(historyText(['1', '1', '2', '2', 'Towama', '1'])).toBe('1*1*2*2*Towama*1');
+    expect(historyText(['1', '1', '2', '250', '2', 'Towama', '1'])).toBe('1*1*2*250*2*Towama*1');
   });
 
   it('strips the 4-character CON / END prefix', () => {
@@ -55,9 +56,19 @@ describe('USSD protocol helpers', () => {
     expect(suggestsText('Type your area or landmark:')).toBe(true);
     expect(suggestsText('Enter your reference code')).toBe(true);
     expect(suggestsText('Enter certificate number')).toBe(true);
+    // The Other condition asks what is wrong, in the seller's own words.
+    expect(suggestsText('What is wrong with the phone? (e.g. no sound, camera broken)')).toBe(true);
     expect(suggestsText('Condition\n1. Dead\n2. Broken screen\n3. Working but faulty')).toBe(false);
     // Words inside option lines don't count.
     expect(suggestsText('Choose drop-off\n1. Kiosk Bo/Kowama landmark')).toBe(false);
+  });
+
+  it('keeps the numeric keypad for the seller price step (no estimated offer)', () => {
+    const prompt = 'Enter the amount you want for your phone in SLE (e.g. 250):';
+    expect(suggestsPrice(prompt)).toBe(true);
+    expect(suggestsText(prompt)).toBe(false);
+    expect(suggestsPrice('Type your area or landmark:')).toBe(false);
+    expect(suggestsPrice('Phone condition:\n1. Dead\n2. Broken screen')).toBe(false);
   });
 
   it('finds reference codes and certificate numbers', () => {
@@ -134,8 +145,16 @@ describe('UssdSessionStore', () => {
     expect(http.match(url)).toEqual([]);
     expect(store.screen()).toBe('dialog');
 
-    const entries = ['1', '1', '2', '2', 'Towama', '1'];
-    const expected = ['1', '1*1', '1*1*2', '1*1*2*2', '1*1*2*2*Towama', '1*1*2*2*Towama*1'];
+    const entries = ['1', '1', '2', '250', '2', 'Towama', '1'];
+    const expected = [
+      '1',
+      '1*1',
+      '1*1*2',
+      '1*1*2*250',
+      '1*1*2*250*2',
+      '1*1*2*250*2*Towama',
+      '1*1*2*250*2*Towama*1',
+    ];
     for (let i = 0; i < entries.length; i++) {
       store.input.set(entries[i]);
       void store.send();
@@ -147,7 +166,7 @@ describe('UssdSessionStore', () => {
     expect(store.screen()).toBe('end');
     expect(store.message()).toBe('Thank you! Ref: SY56JDVN');
     expect(store.codes()).toEqual([{ type: 'reference', value: 'SY56JDVN' }]);
-    expect(store.log().length).toBe(7);
+    expect(store.log().length).toBe(8);
     expect(store.log()[0].kind).toBe('END');
   });
 

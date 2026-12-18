@@ -20,6 +20,15 @@ import {
   INTAKE_CHANNELS,
   options,
 } from '../../../core/enums/labels';
+import {
+  ASKING_PRICE_MAX,
+  askingPriceValidator,
+  toAskingPrice,
+} from '../../../core/forms/asking-price';
+import {
+  conditionDetailsValidator,
+  toConditionDetails,
+} from '../../../core/forms/condition-details';
 import { useAction } from '../../../core/state/action';
 import { GlassButton, GlassInput, GlassModal, GlassSelect, SelectOption } from '../../../shared/ui';
 import { imeiValidator } from '../shared/ops-dialogs';
@@ -51,7 +60,41 @@ export const SL_BOUNDS = { latMin: 6.8, latMax: 10.1, lngMin: -13.4, lngMax: -10
         <glass-input label="Brand" formControlName="brand" [maxlength]="50" [required]="true" />
         <glass-input label="Model" formControlName="model" [optional]="true" />
         <glass-select label="Condition" formControlName="condition" [options]="conditions" />
-        <glass-select label="Fulfilment" formControlName="fulfilmentMethod" [options]="methods" />
+        <glass-input
+          class="full"
+          [label]="
+            form.controls.condition.value === 'Other'
+              ? 'What is wrong with the phone?'
+              : 'Note on the condition'
+          "
+          formControlName="conditionDetails"
+          [maxlength]="160"
+          [required]="form.controls.condition.value === 'Other'"
+          [optional]="form.controls.condition.value !== 'Other'"
+          placeholder="e.g. no sound, camera broken"
+          [hint]="
+            form.controls.condition.value === 'Other'
+              ? 'Required for Other. 2 to 160 characters.'
+              : 'Anything else staff should know. Up to 160 characters.'
+          "
+        />
+        <glass-input
+          label="Seller's price (SLE)"
+          type="number"
+          inputmode="decimal"
+          formControlName="askingPriceSle"
+          [min]="0.01"
+          [max]="askingPriceMax"
+          step="0.01"
+          [optional]="true"
+          hint="Ask the seller what they want for it."
+        />
+        <glass-select
+          class="full"
+          label="Fulfilment"
+          formControlName="fulfilmentMethod"
+          [options]="methods"
+        />
         @if (method() === 'DropOff') {
           <glass-select
             class="full"
@@ -107,6 +150,7 @@ export class CreateIntakeDialog {
   private readonly intake = inject(IntakeApi);
   private readonly dropOffs = inject(DropOffApi);
   protected readonly action = useAction();
+  protected readonly askingPriceMax = ASKING_PRICE_MAX;
   protected readonly conditions = options(DEVICE_CONDITIONS, DEVICE_CONDITION_LABELS);
   protected readonly methods = options(FULFILMENT_METHODS, FULFILMENT_LABELS);
   protected readonly channels = options(INTAKE_CHANNELS, CHANNEL_LABELS);
@@ -124,6 +168,11 @@ export class CreateIntakeDialog {
     }),
     model: new FormControl('', { nonNullable: true }),
     condition: new FormControl<DeviceCondition>('BrokenScreen', { nonNullable: true }),
+    conditionDetails: new FormControl('', {
+      nonNullable: true,
+      validators: [conditionDetailsValidator],
+    }),
+    askingPriceSle: new FormControl('', { nonNullable: true, validators: [askingPriceValidator] }),
     fulfilmentMethod: new FormControl<FulfilmentMethod>('DropOff', { nonNullable: true }),
     dropOffPointId: new FormControl('', { nonNullable: true }),
     pickupArea: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(160)] }),
@@ -141,6 +190,7 @@ export class CreateIntakeDialog {
   });
 
   async submit(): Promise<void> {
+    this.form.controls.conditionDetails.updateValueAndValidity();
     this.form.markAllAsTouched();
     const v = this.form.getRawValue();
     if (v.fulfilmentMethod === 'DropOff' && !v.dropOffPointId)
@@ -168,6 +218,8 @@ export class CreateIntakeDialog {
         pickupLatitude: pickup && v.pickupLatitude !== '' ? Number(v.pickupLatitude) : null,
         pickupLongitude: pickup && v.pickupLongitude !== '' ? Number(v.pickupLongitude) : null,
         channel: v.channel,
+        askingPriceSle: toAskingPrice(v.askingPriceSle),
+        conditionDetails: toConditionDetails(v.conditionDetails),
       }),
       { form: this.form, success: 'Request created. The seller was sent the reference by SMS.' },
     );
@@ -204,12 +256,42 @@ export class CreateIntakeDialog {
         <glass-input label="Model" formControlName="model" [optional]="true" />
         <glass-select label="Condition" formControlName="condition" [options]="conditions" />
         <glass-input
+          class="full"
+          [label]="
+            form.controls.condition.value === 'Other'
+              ? 'What is wrong with the phone?'
+              : 'Note on the condition'
+          "
+          formControlName="conditionDetails"
+          [maxlength]="160"
+          [required]="form.controls.condition.value === 'Other'"
+          [optional]="form.controls.condition.value !== 'Other'"
+          placeholder="e.g. no sound, camera broken"
+          [hint]="
+            form.controls.condition.value === 'Other'
+              ? 'Required for Other. 2 to 160 characters.'
+              : 'Anything else staff should know. Up to 160 characters.'
+          "
+        />
+        <glass-input
           label="IMEI"
           formControlName="imei"
           inputmode="numeric"
           [optional]="true"
           hint="Dial *#06#"
           [maxlength]="20"
+        />
+        <glass-input
+          class="full"
+          label="Seller's price (SLE)"
+          type="number"
+          inputmode="decimal"
+          formControlName="askingPriceSle"
+          [min]="0.01"
+          [max]="askingPriceMax"
+          step="0.01"
+          [optional]="true"
+          hint="What the seller wants for it. The purchase desk starts from this price."
         />
         @if (action.error(); as e) {
           <p class="form-error full" role="alert">{{ e }}</p>
@@ -235,6 +317,7 @@ export class WalkInDialog {
   private readonly intake = inject(IntakeApi);
   private readonly dropOffs = inject(DropOffApi);
   protected readonly action = useAction();
+  protected readonly askingPriceMax = ASKING_PRICE_MAX;
   protected readonly conditions = options(DEVICE_CONDITIONS, DEVICE_CONDITION_LABELS);
   private readonly pointsRes = rxResource({ stream: () => this.dropOffs.list() });
   protected readonly points = computed<SelectOption[]>(() =>
@@ -243,6 +326,7 @@ export class WalkInDialog {
 
   protected readonly form = new FormGroup({
     phone: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    askingPriceSle: new FormControl('', { nonNullable: true, validators: [askingPriceValidator] }),
     dropOffPointId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     brand: new FormControl('', {
       nonNullable: true,
@@ -250,10 +334,15 @@ export class WalkInDialog {
     }),
     model: new FormControl('', { nonNullable: true }),
     condition: new FormControl<DeviceCondition>('WorkingFaulty', { nonNullable: true }),
+    conditionDetails: new FormControl('', {
+      nonNullable: true,
+      validators: [conditionDetailsValidator],
+    }),
     imei: new FormControl('', { nonNullable: true, validators: [imeiValidator] }),
   });
 
   async submit(): Promise<void> {
+    this.form.controls.conditionDetails.updateValueAndValidity();
     this.form.markAllAsTouched();
     if (this.form.invalid) return;
     const v = this.form.getRawValue();
@@ -265,6 +354,8 @@ export class WalkInDialog {
         imei: v.imei.replace(/[\s-]/g, '') || null,
         condition: v.condition,
         dropOffPointId: v.dropOffPointId,
+        askingPriceSle: toAskingPrice(v.askingPriceSle),
+        conditionDetails: toConditionDetails(v.conditionDetails),
       }),
       {
         form: this.form,

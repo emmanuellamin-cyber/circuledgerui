@@ -28,7 +28,8 @@ import type {
   ListingItemType,
   ListingSearchQuery,
 } from '../../core/api/types';
-import { COMPONENT_TYPES, GRADES, LISTING_ITEM_TYPES, options } from '../../core/enums/labels';
+import { COMPONENT_TYPES, GRADES, options } from '../../core/enums/labels';
+import { ALL_ITEM_TYPES, PART_LABELS } from '../../core/enums/vendor-labels';
 import { formatSle } from '../../core/format/format';
 import { opt, urlQuery } from '../../core/state/url-query';
 import {
@@ -46,6 +47,10 @@ import {
 import { withAll } from '../ops/shared/ops-dialogs';
 import { CartService } from './cart.service';
 
+function isPartType(t: string): boolean {
+  return t === 'Component' || t === 'VendorPart';
+}
+
 type Sort = NonNullable<ListingSearchQuery['sort']>;
 
 const DEFAULTS = {
@@ -57,6 +62,8 @@ const DEFAULTS = {
   minPrice: '',
   maxPrice: '',
   samsungOnly: '',
+  /** '' = everyone, 'hub' = CircuHub stock, 'vendors' = independent sellers (B3). */
+  seller: '',
   sort: 'newest',
 };
 type Key = keyof typeof DEFAULTS;
@@ -91,13 +98,23 @@ export class MarketplaceBrowse {
   protected readonly showFilters = signal(false);
 
   protected readonly typeOptions = withAll(
-    options(LISTING_ITEM_TYPES, { RefurbishedDevice: 'Refurbished phones', Component: 'Parts' }),
+    options(ALL_ITEM_TYPES, {
+      RefurbishedDevice: 'Refurbished phones',
+      Component: 'Parts',
+      VendorPhone: 'Phones from sellers',
+      VendorPart: 'Parts from sellers',
+    }),
     'Phones and parts',
   );
   protected readonly partOptions = withAll(
-    options(COMPONENT_TYPES, { ChargingPort: 'Charging port' }),
+    options(COMPONENT_TYPES, PART_LABELS),
     'Any part',
   );
+  protected readonly sellerOptions = [
+    { value: '', label: 'All sellers' },
+    { value: 'hub', label: 'CircuHub' },
+    { value: 'vendors', label: 'Independent sellers' },
+  ];
   protected readonly gradeOptions = withAll(options(GRADES), 'Any grade');
   protected readonly sortOptions = options<Sort>(['newest', 'price_asc', 'price_desc'], {
     newest: 'Newest',
@@ -118,6 +135,7 @@ export class MarketplaceBrowse {
   protected readonly samsung = new FormControl(this.q.value().samsungOnly === 'true', {
     nonNullable: true,
   });
+  protected readonly seller = new FormControl(this.q.value().seller, { nonNullable: true });
   protected readonly sort = new FormControl(this.q.value().sort, { nonNullable: true });
 
   protected readonly list = rxResource({
@@ -127,7 +145,8 @@ export class MarketplaceBrowse {
         search: p.search.trim() || undefined,
         brand: p.brand.trim() || undefined,
         itemType: opt<ListingItemType>(p.itemType),
-        componentType: p.itemType === 'Component' ? opt<ComponentType>(p.componentType) : undefined,
+        componentType: isPartType(p.itemType) ? opt<ComponentType>(p.componentType) : undefined,
+        fromVendors: p.seller === 'vendors' ? true : p.seller === 'hub' ? false : undefined,
         condition: opt<Grade>(p.condition),
         minPrice: p.minPrice ? Number(p.minPrice) : undefined,
         maxPrice: p.maxPrice ? Number(p.maxPrice) : undefined,
@@ -166,6 +185,7 @@ export class MarketplaceBrowse {
     picked(this.componentType, 'componentType');
     picked(this.condition, 'condition');
     picked(this.sort, 'sort');
+    picked(this.seller, 'seller');
     this.samsung.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe((v) => this.q.set({ samsungOnly: v ? 'true' : '' }));
@@ -177,6 +197,7 @@ export class MarketplaceBrowse {
           [this.componentType, v.componentType],
           [this.condition, v.condition],
           [this.sort, v.sort],
+          [this.seller, v.seller],
         ] as [FormControl<string>, string][]) {
           if (c.value !== val) c.setValue(val, { emitEvent: false });
         }
@@ -197,6 +218,7 @@ export class MarketplaceBrowse {
     }
     if (this.cart.add(l, this.photo(l))) this.toast.success(`${l.title} added to your cart.`);
   }
+  protected readonly isPartType = isPartType;
   protected money(v: number): string {
     return formatSle(v);
   }

@@ -59,18 +59,34 @@ export function parseOptions(message: string): UssdOption[] {
 }
 
 const TEXT_PROMPT =
-  /\b(name|area|landmark|town|village|location|address|street|reference|ref|code|certificate|cert|type|enter|write)\b/i;
+  /\b(name|area|landmark|town|village|location|address|street|reference|ref|code|certificate|cert|type|enter|write|wrong|describe|problem)\b/i;
 
-/**
- * Suggest the QWERTY keyboard when the prompt (ignoring option lines) asks for a name, area,
- * landmark, reference code or certificate number. Otherwise use the numeric keypad.
- */
-export function suggestsText(message: string): boolean {
-  const prompt = message
+/** The prompt text without its numbered option lines. */
+function promptText(message: string): string {
+  return message
     .split(/\r?\n/)
     .filter((l) => !OPTION_LINE.test(l))
     .join(' ');
-  return TEXT_PROMPT.test(prompt);
+}
+
+const PRICE_PROMPT = /\b(amount|price)\b/i;
+
+/**
+ * The sell flow's price step: "Enter the amount you want for your phone in SLE (e.g. 250)" (§8.19).
+ * Sellers name their own price; there is no estimated offer. Show a numeric keypad with an "SLE" prefix.
+ */
+export function suggestsPrice(message: string): boolean {
+  return PRICE_PROMPT.test(promptText(message));
+}
+
+/**
+ * Suggest the QWERTY keyboard when the prompt (ignoring option lines) asks for a name, area,
+ * landmark, reference code or certificate number. Otherwise use the numeric keypad. A price
+ * prompt ("Enter the amount…") stays numeric.
+ */
+export function suggestsText(message: string): boolean {
+  if (suggestsPrice(message)) return false;
+  return TEXT_PROMPT.test(promptText(message));
 }
 
 /** Certificate numbers look like CDS-2026-000045 (§8.3). */

@@ -19,6 +19,7 @@ import {
   DEVICE_STATUSES,
   DEVICE_STATUS_LABELS,
   options,
+  conditionText,
 } from '../../../core/enums/labels';
 import { relativeTime } from '../../../core/format/format';
 import { opt, urlQuery } from '../../../core/state/url-query';
@@ -111,7 +112,7 @@ import { withAll } from '../shared/ops-dialogs';
                   </td>
                   <td data-label="Phone">
                     {{ d.brand }}{{ d.model ? ' ' + d.model : '' }}
-                    <div class="subtle tiny">{{ conditionLabels[d.condition] }}</div>
+                    <div class="subtle tiny">{{ cond(d.condition, d.conditionDetails) }}</div>
                   </td>
                   <td data-label="IMEI" class="mono">{{ d.maskedImei }}</td>
                   <td data-label="Location">{{ d.locationName ?? '—' }}</td>
@@ -172,6 +173,8 @@ export class DevicesList {
   private readonly devices = inject(DevicesApi);
   protected readonly Smartphone = Smartphone;
   protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
+  /** "Broken screen", or "Other: no sound" with the seller's own words. */
+  protected readonly cond = conditionText;
   protected readonly statusLabels = DEVICE_STATUS_LABELS;
   protected readonly statusOptions = withAll(
     options(DEVICE_STATUSES, DEVICE_STATUS_LABELS),

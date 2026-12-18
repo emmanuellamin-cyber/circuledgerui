@@ -21,8 +21,8 @@ import type {
   IntakeRequest,
   IntakeStatus,
 } from '../../../core/api/types';
-import { AuthService } from '../../../core/auth/auth.service';
-import { POLICY } from '../../../core/auth/roles';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import {
   CHANNEL_LABELS,
   DEVICE_CONDITION_LABELS,
@@ -31,6 +31,7 @@ import {
   INTAKE_CHANNELS,
   INTAKE_STATUSES,
   options,
+  conditionText,
 } from '../../../core/enums/labels';
 import { formatDateTime, formatSle, relativeTime } from '../../../core/format/format';
 import { opt, urlQuery } from '../../../core/state/url-query';
@@ -47,6 +48,7 @@ import {
   StatusPill,
   ToastService,
 } from '../../../shared/ui';
+import { NegotiationStarter } from '../../negotiation/negotiation-dialogs';
 import { ReasonDialog, ReasonDialogData, ReceiveDialog, withAll } from '../shared/ops-dialogs';
 import { CreateIntakeDialog, WalkInDialog } from './intake-dialogs';
 
@@ -76,10 +78,24 @@ export class IntakeInbox {
   private readonly modal = inject(ModalService);
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
-  private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
+  private readonly starter = inject(NegotiationStarter);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    create: computed(() => this.features.has(F.INTAKE_CREATE)),
+    walkIn: computed(() => this.features.has(F.INTAKE_WALK_IN)),
+    receive: computed(() => this.features.has(F.INTAKE_RECEIVE)),
+    negotiate: computed(() => this.features.has(F.NEGOTIATIONS_MANAGE)),
+    cancel: computed(() => this.features.has(F.INTAKE_CANCEL)),
+    reject: computed(() => this.features.has(F.INTAKE_REJECT)),
+    setLocation: computed(() => this.features.has(F.INTAKE_SET_PICKUP_LOCATION)),
+    devices: computed(() => this.features.has(F.DEVICES_VIEW)),
+  };
 
   protected readonly i = { Plus, UserRoundPlus, X, Inbox, MapPinOff };
   protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
+  /** "Broken screen", or "Other: no sound" with the seller's own words. */
+  protected readonly cond = conditionText;
   protected readonly channelLabels = CHANNEL_LABELS;
   protected readonly fulfilmentLabels = FULFILMENT_LABELS;
   protected readonly statusOptions = withAll(options(INTAKE_STATUSES), 'Any status');
@@ -99,7 +115,6 @@ export class IntakeInbox {
     referenceCode: '',
     selected: '',
   });
-  protected readonly isOps = computed(() => this.auth.hasRole(...POLICY.Ops));
 
   protected readonly status = new FormControl(this.q.value().status, { nonNullable: true });
   protected readonly method = new FormControl(this.q.value().fulfilmentMethod, {
@@ -169,14 +184,23 @@ export class IntakeInbox {
   }
 
   // §7 intake lifecycle → which buttons to show
+  /** Opens (or reopens) the price chat with this seller as the Hub. USSD-only sellers get a 422. */
+  protected negotiate(r: IntakeRequest): void {
+    void this.starter.open(
+      {
+        subjectType: 'Intake',
+        id: r.id,
+        title: r.brand + (r.model ? ' ' + r.model : ''),
+        startingPriceSle: r.askingPriceSle,
+      },
+      '/ops/negotiations',
+    );
+  }
   protected canReceive(r: IntakeRequest): boolean {
     return (r.status === 'Pending' && r.fulfilmentMethod === 'DropOff') || r.status === 'Collected';
   }
   protected canClose(r: IntakeRequest): boolean {
-    return (
-      this.isOps() &&
-      (r.status === 'Pending' || r.status === 'Scheduled' || r.status === 'Collected')
-    );
+    return r.status === 'Pending' || r.status === 'Scheduled' || r.status === 'Collected';
   }
   protected needsLocation(r: IntakeRequest): boolean {
     return r.status === 'Pending' && r.fulfilmentMethod === 'Pickup' && r.pickupLatitude === null;

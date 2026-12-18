@@ -2,10 +2,12 @@ import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { UssdSessionStore } from './ussd-session.store';
 
 /**
- * §10 step 1: "" → 1 → 1*1 → 1*1*2 → 1*1*2*2 → 1*1*2*2*Towama → 1*1*2*2*Towama*1.
+ * Sell a Samsung with a broken screen, asking SLE 250, for pickup in Towama (§8.19):
+ * "" → 1 → 1*1 → 1*1*2 → 1*1*2*250 → 1*1*2*250*2 → 1*1*2*250*2*Towama → 1*1*2*250*2*Towama*1.
+ * The seller types their own price; there is no estimated offer.
  * These are the user's inputs only. Every prompt shown comes from the API.
  */
-export const DEMO_ENTRIES: readonly string[] = ['1', '1', '2', '2', 'Towama', '1'];
+export const DEMO_ENTRIES: readonly string[] = ['1', '1', '2', '250', '2', 'Towama', '1'];
 
 export type DemoState = 'idle' | 'running' | 'paused' | 'done';
 

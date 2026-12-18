@@ -1,24 +1,47 @@
 @if (device.value(); as d) {
   <page-header
     [heading]="d.trackingId"
-    [subheading]="d.brand + (d.model ? ' ' + d.model : '') + ' · ' + conditionLabels[d.condition]"
+    [subheading]="
+      d.brand + (d.model ? ' ' + d.model : '') + ' · ' + cond(d.condition, d.conditionDetails)
+    "
   >
     <ng-container page-actions>
       <a glass-button size="sm" routerLink="/ops/devices"
         ><lucide-icon [img]="i.ArrowLeft" [size]="15" aria-hidden="true" /> Register</a
       >
       @if (canPurchase(d)) {
-        <button glass-button variant="primary" type="button" (click)="buy(d)">
+        <button
+          glass-button
+          variant="primary"
+          type="button"
+          [disabled]="!can.purchase()"
+          [attr.title]="can.purchase() ? null : noAccess"
+          (click)="buy(d)"
+        >
           <lucide-icon [img]="i.HandCoins" [size]="16" aria-hidden="true" /> Purchase
         </button>
       }
       @if (canRecordPayout(d)) {
-        <button glass-button type="button" (click)="payout(d)">
-          <lucide-icon [img]="i.Receipt" [size]="16" aria-hidden="true" /> Record payout
+        <button
+          glass-button
+          type="button"
+          [disabled]="!can.payout()"
+          [attr.title]="can.payout() ? null : noAccess"
+          (click)="payout(d)"
+        >
+          <lucide-icon [img]="i.Receipt" [size]="16" aria-hidden="true" />
+          {{ d.purchase?.payoutStatus === 'Failed' ? 'Retry payout' : 'Record payout' }}
         </button>
       }
       @if (canList(d)) {
-        <button glass-button variant="primary" type="button" (click)="list(d)">
+        <button
+          glass-button
+          variant="primary"
+          type="button"
+          [disabled]="!can.list()"
+          [attr.title]="can.list() ? null : noAccess"
+          (click)="list(d)"
+        >
           <lucide-icon [img]="i.Store" [size]="16" aria-hidden="true" /> Create listing
         </button>
       }
@@ -78,10 +101,12 @@
       </glass-card>
 
       <glass-card heading="Purchase">
-        @if (purchase.value(); as p) {
+        @if (!can.viewPurchase()) {
+          <p class="muted small">{{ noAccess }}</p>
+        } @else if (purchase.value(); as p) {
           <dl class="dl">
             <div>
-              <dt>Offered</dt>
+              <dt>{{ d.askingPriceSle !== null ? 'Seller asked' : 'Matrix price' }}</dt>
               <dd class="num">{{ money(p.offeredPriceSle) }}</dd>
             </div>
             <div>
@@ -109,13 +134,36 @@
               </div>
             }
           </dl>
+          @if (latestPayout(); as m) {
+            @if (monimeBusy()) {
+              <p class="banner info next" role="status">
+                Monime is sending {{ money(m.amountSle) }} from the account to the seller's
+                {{ payoutLabels[p.payoutMethod] }} wallet. Its result updates this payout.
+              </p>
+            } @else if (m.status === 'Failed' && p.payoutStatus === 'Failed') {
+              <p class="banner bad next" role="status">
+                Monime could not pay the seller ({{ m.failureCode ?? 'failed' }}).
+                {{ money(m.amountSle) }} went back to the account. Use
+                <strong>Retry payout</strong> to send it again.
+              </p>
+            } @else if (m.status === 'Completed') {
+              <p class="small muted">
+                Paid through Monime · <span class="mono">{{ m.monimeId }}</span>
+              </p>
+            }
+          }
         } @else if (purchase.isLoading()) {
           <skeleton [lines]="3" />
         } @else {
+          @if (d.askingPriceSle !== null) {
+            <p class="small">
+              Seller asks <strong class="num">{{ money(d.askingPriceSle) }}</strong>
+            </p>
+          }
           <p class="muted small">
             Not purchased yet.
-            @if (canPurchase(d)) {
-              Use <strong>Purchase</strong> to buy it from the Seed Fund.
+            @if (canPurchase(d) && can.purchase()) {
+              Use <strong>Purchase</strong> to buy it from the account.
             }
           </p>
         }
@@ -125,7 +173,9 @@
         heading="Data wipes"
         subheading="Oldest first. The passed record carries the certificate."
       >
-        @if (wipes.value()?.length) {
+        @if (!can.wipes()) {
+          <p class="muted small">{{ noAccess }}</p>
+        } @else if (wipes.value()?.length) {
           <ul class="wipes">
             @for (w of wipes.value(); track w.id) {
               <li class="glass">
@@ -161,7 +211,9 @@
     </div>
 
     <glass-card heading="Ledger history" subheading="Tamper-evident trail of every step.">
-      @if (history.value(); as h) {
+      @if (!can.history()) {
+        <p class="muted small">{{ noAccess }}</p>
+      } @else if (history.value(); as h) {
         @if (h.events.length) {
           <ledger-timeline [events]="h.events" />
         } @else {

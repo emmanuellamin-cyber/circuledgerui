@@ -1,21 +1,20 @@
-import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { BadgeCheck, LucideAngularModule, PackageCheck, ReceiptText, X } from 'lucide-angular';
 import { errorMessage } from '../../../core/api/api-error';
-import { OrdersApi } from '../../../core/api/commerce.api';
+import { OrdersApi, PaymentsApi } from '../../../core/api/commerce.api';
 import type { Order, OrderStatus } from '../../../core/api/types';
 import { ORDER_STATUSES, options } from '../../../core/enums/labels';
 import { formatDateTime, formatSle, relativeTime } from '../../../core/format/format';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { useAction } from '../../../core/state/action';
 import { opt, urlQuery } from '../../../core/state/url-query';
 import {
   EmptyState,
   GlassButton,
   GlassCard,
-  GlassInput,
-  GlassModal,
   GlassSelect,
   ModalService,
   PageHeader,
@@ -26,88 +25,11 @@ import {
 } from '../../../shared/ui';
 import { ORDER_CANCEL, ReasonDialog, ReasonDialogData, withAll } from '../shared/ops-dialogs';
 
-/** POST /orders/{id}/pay: confirms payment, marks items Sold, credits the funds (§8.14). */
-@Component({
-  selector: 'pay-order-dialog',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, GlassModal, GlassInput, GlassSelect, GlassButton],
-  template: `
-    <glass-modal
-      heading="Confirm payment"
-      [description]="data.orderNumber + ' · ' + total"
-      (closed)="ref.close()"
-    >
-      <form id="pay-form" [formGroup]="form" (ngSubmit)="submit()" class="form-grid">
-        <glass-select label="Payment method" formControlName="paymentMethod" [options]="methods" />
-        <glass-input
-          label="Payment reference"
-          formControlName="paymentReference"
-          [maxlength]="100"
-          [optional]="true"
-          placeholder="OM-778812"
-        />
-        <p class="banner info full">
-          Check the payment statement first. This marks the items sold and reinvests part of the
-          sale in one step.
-        </p>
-        @if (action.error(); as e) {
-          <p class="form-error full" role="alert">{{ e }}</p>
-        }
-      </form>
-      <ng-container modal-footer>
-        <button glass-button variant="ghost" type="button" (click)="ref.close()">Cancel</button>
-        <button
-          glass-button
-          variant="primary"
-          type="submit"
-          form="pay-form"
-          [loading]="action.busy()"
-        >
-          Confirm payment
-        </button>
-      </ng-container>
-    </glass-modal>
-  `,
-})
-export class PayOrderDialog {
-  protected readonly data = inject<Order>(DIALOG_DATA);
-  protected readonly ref = inject<DialogRef<Order>>(DialogRef);
-  private readonly orders = inject(OrdersApi);
-  protected readonly action = useAction();
-  protected readonly total = formatSle(this.data.totalSle);
-  /** Free text up to 40 chars on the API; these are the common ones. */
-  protected readonly methods = [
-    { value: 'OrangeMoney', label: 'Orange Money' },
-    { value: 'Afrimoney', label: 'Afrimoney' },
-    { value: 'Cash', label: 'Cash' },
-    { value: 'BankTransfer', label: 'Bank transfer' },
-  ];
-  protected readonly form = new FormGroup({
-    paymentMethod: new FormControl('OrangeMoney', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(40)],
-    }),
-    paymentReference: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.maxLength(100)],
-    }),
-  });
-
-  async submit(): Promise<void> {
-    if (this.form.invalid) return;
-    const v = this.form.getRawValue();
-    const res = await this.action.run(
-      this.orders.pay(this.data.id, {
-        paymentMethod: v.paymentMethod,
-        paymentReference: v.paymentReference.trim() || null,
-      }),
-      { form: this.form },
-    );
-    if (res) this.ref.close(res);
-  }
-}
-
-/** Orders (§8.14). Default view: awaiting payment confirmation (Pending). */
+/**
+ * Orders (§8.14). Buyers pay by Monime checkout session; the API marks the order paid and credits
+ * the Monime account when Monime confirms it. Staff can't mark an order paid by hand (no cash):
+ * they can only ask the API to check the payment with Monime. Default view: awaiting payment.
+ */
 @Component({
   selector: 'ops-orders',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -126,7 +48,7 @@ export class PayOrderDialog {
   template: `
     <page-header
       heading="Orders"
-      subheading="Confirm payments, hand over items, and see what each sale reinvested."
+      subheading="Buyers pay online through Monime; paid orders are marked automatically. Hand over the items once paid."
     />
     <form
       class="filter-bar glass"
@@ -270,21 +192,39 @@ export class PayOrderDialog {
                 </div>
               }
             </dl>
-            @if (o.reinvestment; as r) {
-              <p class="banner ok">
-                {{ money(r.totalReinvestedSle) }} reinvested: {{ money(r.seedFundSle) }} Seed Fund,
-                {{ money(r.trainingFundSle) }} Training Fund.
+            @if (o.status === 'Paid' || o.status === 'Fulfilled') {
+              <p class="banner ok">{{ credited(o) }}</p>
+            }
+            @if (o.status === 'Pending') {
+              <p class="banner info">
+                Waiting for the buyer to pay through Monime checkout. The order is marked paid as
+                soon as Monime confirms it.
+                @if (payment(); as pay) {
+                  <br /><span class="tiny">Online payment: {{ pay }}</span>
+                }
               </p>
             }
-            @if (action.error(); as e) {
+            @if (action.error() ?? checking.error(); as e) {
               <p class="form-error" role="alert">{{ e }}</p>
             }
             <div class="row">
               @if (o.status === 'Pending') {
-                <button glass-button variant="primary" type="button" (click)="pay(o)">
-                  Confirm payment
+                <button
+                  glass-button
+                  type="button"
+                  [loading]="checking.busy()"
+                  (click)="checkPayment(o)"
+                >
+                  Check payment with Monime
                 </button>
-                <button glass-button variant="danger" type="button" (click)="cancel(o)">
+                <button
+                  glass-button
+                  variant="danger"
+                  type="button"
+                  [disabled]="!can.cancel()"
+                  [attr.title]="can.cancel() ? null : noAccess"
+                  (click)="cancel(o)"
+                >
                   Cancel order
                 </button>
               }
@@ -294,6 +234,8 @@ export class PayOrderDialog {
                   variant="primary"
                   type="button"
                   [loading]="action.busy()"
+                  [disabled]="!can.fulfil()"
+                  [attr.title]="can.fulfil() ? null : noAccess"
                   (click)="fulfil(o)"
                 >
                   <lucide-icon [img]="i.PackageCheck" [size]="16" aria-hidden="true" /> Mark
@@ -370,8 +312,18 @@ export class OpsOrders {
   private readonly orders = inject(OrdersApi);
   private readonly modal = inject(ModalService);
   private readonly toast = inject(ToastService);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    fulfil: computed(() => this.features.has(F.ORDERS_FULFIL)),
+    cancel: computed(() => this.features.has(F.ORDERS_CANCEL)),
+  };
   protected readonly i = { ReceiptText, X, PackageCheck, BadgeCheck };
+  private readonly payments = inject(PaymentsApi);
   protected readonly action = useAction();
+  protected readonly checking = useAction();
+  /** Last Monime status read for the selected order (`GET /payments/orders/{id}/status`). */
+  protected readonly payment = signal<string | null>(null);
   protected readonly statusOptions = withAll(options(ORDER_STATUSES), 'Any status');
 
   protected readonly q = urlQuery({ status: 'Pending', selected: '' });
@@ -395,23 +347,26 @@ export class OpsOrders {
 
   protected select(o: Order): void {
     this.action.error.set(null);
+    this.checking.error.set(null);
+    this.payment.set(null);
     this.q.set({ selected: o.id }, { keepPage: true });
   }
   protected close(): void {
     this.q.set({ selected: '' }, { keepPage: true });
   }
-  protected pay(o: Order): void {
-    this.modal.open<Order>(PayOrderDialog, o).closed.subscribe((res) => {
-      if (!res) return;
-      const r = res.reinvestment;
-      this.toast.success(
-        r
-          ? `${formatSle(r.totalReinvestedSle)} reinvested: ${formatSle(r.seedFundSle)} Seed Fund, ${formatSle(r.trainingFundSle)} Training.`
-          : 'Payment confirmed.',
-        'Order paid',
-      );
+  /** While pending, the API re-checks with Monime first (covers a late webhook). */
+  protected async checkPayment(o: Order): Promise<void> {
+    const res = await this.checking.run(this.payments.orderStatus(o.id));
+    if (!res) return;
+    this.payment.set(res.paymentStatus ?? 'no checkout started yet');
+    if (res.orderStatus !== 'Pending') {
+      this.toast.success(`${formatSle(o.totalSle)} credited to the account`, 'Order paid');
       this.refresh();
-    });
+    }
+  }
+  /** §0: a paid order's whole total goes to the one account. */
+  protected credited(o: Order): string {
+    return `${formatSle(o.totalSle)} credited to the account`;
   }
   protected async fulfil(o: Order): Promise<void> {
     const res = await this.action.run(this.orders.fulfil(o.id), { success: 'Order fulfilled.' });

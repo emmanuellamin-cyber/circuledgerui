@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { ArrowRight, LogIn, LucideAngularModule } from 'lucide-angular';
 import { AuthService } from '../core/auth/auth.service';
+import { FeatureService } from '../core/features/feature.service';
 import { BrandMark, GlassButton, GlassNav, NavLink, ThemeToggle } from '../shared/ui';
 import { UserMenu } from './user-menu';
 
@@ -26,7 +27,7 @@ import { UserMenu } from './user-menu';
       <ng-container nav-actions>
         <theme-toggle />
         @if (auth.isAuthenticated()) {
-          @if (auth.primaryWorkspace(); as ws) {
+          @if (features.primaryWorkspace(); as ws) {
             <a glass-button variant="primary" size="sm" class="ws" [routerLink]="ws.path">
               {{ ws.label }} <lucide-icon [img]="ArrowRight" [size]="16" aria-hidden="true" />
             </a>
@@ -58,9 +59,11 @@ import { UserMenu } from './user-menu';
             <h3>Hub</h3>
             <ul>
               <li><a routerLink="/" fragment="how">How it works</a></li>
-              <li><a routerLink="/" fragment="sell">Sell your phone</a></li>
+              <li><a routerLink="/sell">Sell your phone</a></li>
+              <li><a routerLink="/sell-on-circuledger">Sell on CircuLedger</a></li>
               <li><a routerLink="/marketplace">Marketplace</a></li>
               <li><a routerLink="/verify">Verify a certificate</a></li>
+              <li><a routerLink="/terms">Terms and conditions</a></li>
             </ul>
           </div>
           <div>
@@ -168,6 +171,7 @@ import { UserMenu } from './user-menu';
 })
 export class PublicShell {
   protected readonly auth = inject(AuthService);
+  protected readonly features = inject(FeatureService);
   protected readonly ArrowRight = ArrowRight;
   protected readonly LogIn = LogIn;
   protected readonly year = new Date().getFullYear();
@@ -175,6 +179,6 @@ export class PublicShell {
     { label: 'How it works', link: '/', fragment: 'how', exact: true },
     { label: 'Marketplace', link: '/marketplace' },
     { label: 'Verify a certificate', link: '/verify' },
-    { label: 'Sell your phone', link: '/', fragment: 'sell', exact: true },
+    { label: 'Sell your phone', link: '/sell' },
   ];
 }

@@ -1,8 +1,16 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { LucideAngularModule, ReceiptText, ShoppingBag, Store } from 'lucide-angular';
+import {
+  LucideAngularModule,
+  MessagesSquare,
+  ReceiptText,
+  ShoppingBag,
+  Store,
+} from 'lucide-angular';
+import { ChatUnread } from '../negotiation/chat-unread';
 import { AuthService } from '../../core/auth/auth.service';
-import { POLICY } from '../../core/auth/roles';
+import { F } from '../../core/features/feature-codes';
+import { FeatureService } from '../../core/features/feature.service';
 import { CartService } from './cart.service';
 
 /** Marketplace section inside the public shell: Browse · Cart · My orders (Buyer). */
@@ -32,6 +40,16 @@ import { CartService } from './cart.service';
         @if (isBuyer()) {
           <a routerLink="/marketplace/orders" routerLinkActive="on" ariaCurrentWhenActive="page">
             <lucide-icon [img]="i.ReceiptText" [size]="17" aria-hidden="true" /> My orders
+          </a>
+        }
+        @if (chats.enabled()) {
+          <a routerLink="/chats" routerLinkActive="on" ariaCurrentWhenActive="page">
+            <lucide-icon [img]="i.MessagesSquare" [size]="17" aria-hidden="true" /> Chats
+            @if (chats.count()) {
+              <span class="badge num" [attr.aria-label]="chats.count() + ' unread'">{{
+                chats.count()
+              }}</span>
+            }
           </a>
         }
       </nav>
@@ -94,8 +112,11 @@ import { CartService } from './cart.service';
 export class MarketplaceShell {
   protected readonly cart = inject(CartService);
   private readonly auth = inject(AuthService);
-  protected readonly i = { Store, ShoppingBag, ReceiptText };
+  private readonly features = inject(FeatureService);
+  protected readonly i = { Store, ShoppingBag, ReceiptText, MessagesSquare };
+  protected readonly chats = inject(ChatUnread);
+  /** "My orders" follows ORDERS_VIEW_OWN, not the Buyer role. */
   protected readonly isBuyer = computed(
-    () => this.auth.isAuthenticated() && this.auth.hasRole(...POLICY.Buyer),
+    () => this.auth.isAuthenticated() && this.features.has(F.ORDERS_VIEW_OWN),
   );
 }

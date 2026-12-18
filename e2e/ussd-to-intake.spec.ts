@@ -7,8 +7,11 @@ import { expect, test } from '@playwright/test';
  */
 const OPS_EMAIL = process.env['E2E_OPS_EMAIL'] ?? 'ops@circuledger.local';
 const OPS_PASSWORD = process.env['E2E_OPS_PASSWORD'] ?? 'ChangeMe!Demo2026';
-/** "" → 1 → 1*1 → 1*1*2 → 1*1*2*2 → 1*1*2*2*Towama → 1*1*2*2*Towama*1 */
-const HOPS = ['1', '1', '2', '2', 'Towama', '1'];
+/**
+ * Samsung, broken screen, the seller asks SLE 250 (no estimated offer), pickup in Towama:
+ * "" → 1 → 1*1 → 1*1*2 → 1*1*2*250 → 1*1*2*250*2 → 1*1*2*250*2*Towama → 1*1*2*250*2*Towama*1
+ */
+const HOPS = ['1', '1', '2', '250', '2', 'Towama', '1'];
 
 test('dial the USSD code, get a reference, find it in the Ops intake inbox', async ({ page }) => {
   // Unique phone per run so earlier runs don't interfere.
@@ -28,7 +31,8 @@ test('dial the USSD code, get a reference, find it in the Ops intake inbox', asy
   await expect(dialog).toBeVisible({ timeout: 15_000 });
 
   for (const hop of HOPS) {
-    const reply = page.getByLabel('Reply');
+    // "Reply", or "Your price in SLE" on the price step.
+    const reply = page.locator('input.reply');
     await expect(reply).toBeVisible();
     await reply.fill(hop);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -37,7 +41,7 @@ test('dial the USSD code, get a reference, find it in the Ops intake inbox', asy
     if (await page.locator('#ussd-end').isVisible()) break;
   }
 
-  expect(sent.slice(0, 3)).toEqual(['', '1', '1*1']);
+  expect(sent.slice(0, 5)).toEqual(['', '1', '1*1', '1*1*2', '1*1*2*250']);
   const end = page.locator('#ussd-end');
   await expect(end).toBeVisible();
   const ref = (await end.locator('mark').first().textContent())?.trim();
@@ -56,4 +60,6 @@ test('dial the USSD code, get a reference, find it in the Ops intake inbox', asy
   const row = page.getByRole('row', { name: new RegExp(ref!) });
   await expect(row).toBeVisible({ timeout: 15_000 });
   await expect(row).toContainText('Pending');
+  // The seller's own price is carried onto the request (askingPriceSle).
+  await expect(row).toContainText('250');
 });

@@ -5,7 +5,11 @@ import { Calculator, LucideAngularModule, Smartphone } from 'lucide-angular';
 import { errorMessage } from '../../../core/api/api-error';
 import { PublicApi } from '../../../core/api/public.api';
 import type { DeviceCondition, PriceQuote } from '../../../core/api/types';
-import { DEVICE_CONDITIONS, DEVICE_CONDITION_LABELS } from '../../../core/enums/labels';
+import {
+  DEVICE_CONDITIONS,
+  DEVICE_CONDITION_LABELS,
+  PHONE_BRANDS,
+} from '../../../core/enums/labels';
 import { formatSle } from '../../../core/format/format';
 import { GlassButton, GlassInput } from '../../../shared/ui';
 
@@ -13,16 +17,7 @@ import { GlassButton, GlassInput } from '../../../shared/ui';
  * Brand suggestions only. The brand is free text and the API falls back to the "any brand"
  * price (`matchedBrand: "*"`), so an unlisted brand still gets a quote.
  */
-const BRAND_SUGGESTIONS = [
-  'Samsung',
-  'Tecno',
-  'Infinix',
-  'itel',
-  'Nokia',
-  'Apple',
-  'Huawei',
-  'Xiaomi',
-];
+const BRAND_SUGGESTIONS = PHONE_BRANDS;
 
 /** "How much is my phone worth?" via `GET /public/pricing/quote` (§8.3). */
 @Component({
@@ -30,7 +25,7 @@ const BRAND_SUGGESTIONS = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, GlassInput, GlassButton, LucideAngularModule],
   template: `
-    <form [formGroup]="form" (ngSubmit)="quote()" class="form" aria-label="Get a price quote">
+    <form [formGroup]="form" (ngSubmit)="quote()" class="form" aria-label="Check a guide price">
       <glass-input
         label="Phone brand"
         placeholder="e.g. Samsung"
@@ -52,7 +47,7 @@ const BRAND_SUGGESTIONS = [
         </div>
       </fieldset>
       <button glass-button variant="primary" type="submit" [loading]="loading()" [block]="true">
-        <lucide-icon [img]="icons.Calculator" [size]="17" aria-hidden="true" /> Get my price
+        <lucide-icon [img]="icons.Calculator" [size]="17" aria-hidden="true" /> Check guide price
       </button>
     </form>
 
@@ -63,20 +58,20 @@ const BRAND_SUGGESTIONS = [
       @if (result(); as r) {
         <div class="result glass">
           @if (r.priceSle !== null) {
-            <p class="label">Estimated offer</p>
+            <p class="label">Similar phones usually sell for about</p>
             <p class="price num">{{ price(r) }}</p>
             <p class="muted small">
               For a {{ r.brand }} phone with {{ conditionLabels[r.condition].toLowerCase() }}.
               @if (r.matchedBrand === '*') {
-                This is our general price for any brand.
+                This is our general guide for any brand.
               }
-              The final price is confirmed when staff inspect the phone.
+              It's only a guide: when you sell, you name your own price.
             </p>
           } @else {
-            <p class="label">No price yet</p>
+            <p class="label">No guide price yet</p>
             <p class="muted small">
-              We don't have a set price for this phone yet. Bring it to a drop-off point and staff
-              will assess it.
+              We don't have a guide for this phone yet. You can still sell it: just name the price
+              you want.
             </p>
           }
         </div>
@@ -179,7 +174,8 @@ export class PriceQuoteWidget {
   private readonly api = inject(PublicApi);
   protected readonly icons = { Calculator, Smartphone };
   protected readonly brands = BRAND_SUGGESTIONS;
-  protected readonly conditions = DEVICE_CONDITIONS;
+  /** Other has no guide price: it depends on what is wrong, so it isn't offered here. */
+  protected readonly conditions = DEVICE_CONDITIONS.filter((c) => c !== 'Other');
   protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
 
   protected readonly form = new FormGroup({

@@ -7,6 +7,8 @@ import type {
   EnrollmentStatus,
   Gender,
   Grade,
+  OrderStatus,
+  PayoutMethod,
   PayoutStatus,
   RecoveryOutcome,
   Role,
@@ -123,13 +125,6 @@ export interface PayOrderRequest {
   paymentReference?: string | null;
 }
 
-/** §8.15 `PUT /reinvestment-rule` */
-export interface UpdateReinvestmentRuleRequest {
-  name: string;
-  seedFundPercent: number;
-  trainingFundPercent: number;
-}
-
 /** §8.16 */
 export interface CreateTrainingCycleRequest {
   name: string;
@@ -155,4 +150,61 @@ export interface CreateEmploymentRequest {
   startDate: string;
   endDate?: string | null;
   userId?: string | null;
+}
+
+/**
+ * §8.21 Monime payments. New transfers are only checkouts (`OrderCollection`) and seller payouts;
+ * `InternalTransfer` and the `CostRecovery` / `Reinvestment` / `OperatingShare` purposes are legacy rows
+ * from before the single account.
+ */
+export type MonimeTransferKind = 'CheckoutSession' | 'Payout' | 'InternalTransfer';
+export type MonimeTransferPurpose =
+  'OrderCollection' | 'SellerPayout' | 'CostRecovery' | 'Reinvestment' | 'OperatingShare';
+export type MonimeTransferStatus =
+  'Queued' | 'Pending' | 'Processing' | 'Completed' | 'Failed' | 'Cancelled' | 'Expired';
+
+/** `GET /payments/config` */
+export interface PaymentsConfig {
+  enabled: boolean;
+  provider: string;
+  currency: string;
+  /** Payout methods Monime pays automatically; the rest (cash) stay manual. */
+  payoutMethods: PayoutMethod[];
+}
+
+/** `POST /payments/orders/{id}/checkout`: open `redirectUrl` to pay. */
+export interface Checkout {
+  orderId: string;
+  transferId: string;
+  status: MonimeTransferStatus;
+  redirectUrl: string | null;
+  expiresAt: string | null;
+}
+
+/** `GET /payments/orders/{id}/status` */
+export interface OrderPaymentStatus {
+  orderId: string;
+  orderStatus: OrderStatus;
+  paymentStatus: MonimeTransferStatus | null;
+  redirectUrl: string | null;
+  expiresAt: string | null;
+}
+
+/** `GET /payments/transfers` */
+export interface MonimeTransfer {
+  id: string;
+  kind: MonimeTransferKind;
+  purpose: MonimeTransferPurpose;
+  status: MonimeTransferStatus;
+  amountSle: number;
+  referenceType: 'Order' | 'Device';
+  referenceId: string;
+  monimeId: string | null;
+  attempts: number;
+  nextAttemptAt: string | null;
+  lastCheckedAt: string | null;
+  completedAt: string | null;
+  failureCode: string | null;
+  lastError: string | null;
+  createdAt: string;
 }

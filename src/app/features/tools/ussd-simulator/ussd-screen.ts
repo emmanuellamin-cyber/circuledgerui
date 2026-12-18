@@ -94,18 +94,23 @@ const DIAL_KEYS: readonly [string, string][] = [
         <div class="overlay" [class.kb]="keyboardOpen()">
           <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="ussd-msg">
             <p id="ussd-msg" class="msg">{{ store.message() }}</p>
-            <input
-              #reply
-              class="reply"
-              aria-label="Reply"
-              autocomplete="off"
-              [attr.inputmode]="'none'"
-              [value]="store.input()"
-              (input)="onTyped($event)"
-              (keydown)="onInputKey($event)"
-              (focus)="keyboardOpen.set(true)"
-              (blur)="keyboardOpen.set(false)"
-            />
+            <div class="reply-row" [class.price]="store.wantsPrice()">
+              @if (store.wantsPrice()) {
+                <span class="prefix" aria-hidden="true">SLE</span>
+              }
+              <input
+                #reply
+                class="reply"
+                [attr.aria-label]="store.wantsPrice() ? 'Your price in SLE' : 'Reply'"
+                autocomplete="off"
+                [attr.inputmode]="'none'"
+                [value]="store.input()"
+                (input)="onTyped($event)"
+                (keydown)="onInputKey($event)"
+                (focus)="keyboardOpen.set(true)"
+                (blur)="keyboardOpen.set(false)"
+              />
+            </div>
             <div class="actions">
               <button type="button" class="act" (click)="store.cancel()">Cancel</button>
               <button

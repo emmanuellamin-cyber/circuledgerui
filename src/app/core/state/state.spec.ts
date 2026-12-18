@@ -85,11 +85,11 @@ describe('useAction', () => {
     const a2 = run((a) =>
       a.run(
         throwError(() => err),
-        { messages: { insufficient_funds: 'Top up the Seed Fund.' } },
+        { messages: { insufficient_funds: 'Top up the account.' } },
       ),
     );
     await a2.done;
-    expect(a2.action.error()).toBe('Top up the Seed Fund.');
+    expect(a2.action.error()).toBe('Top up the account.');
   });
 
   it('maps 400 validation errors onto the form', async () => {

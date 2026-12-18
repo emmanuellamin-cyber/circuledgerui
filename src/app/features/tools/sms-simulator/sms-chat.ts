@@ -140,7 +140,7 @@ export class SmsChat {
     const codes = this.store.recentCodes();
     const ref = codes.find((c) => c.type === 'reference')?.value ?? 'SY56JDVN';
     const cert = codes.find((c) => c.type === 'certificate')?.value ?? 'CDS-2026-000045';
-    return ['SELL Samsung SCREEN Kowama', `STATUS ${ref}`, `VERIFY ${cert}`, 'HELP'];
+    return ['SELL Samsung SCREEN 250 Kowama', `STATUS ${ref}`, `VERIFY ${cert}`, 'HELP'];
   });
 
   constructor() {

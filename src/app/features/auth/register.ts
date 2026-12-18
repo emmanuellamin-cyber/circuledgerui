@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnInit,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -22,7 +30,8 @@ import { isApiError } from '../../core/api/api-error';
 import { applyProblemToForm } from '../../core/api/problem-mapping';
 import type { Gender } from '../../core/api/types';
 import { AuthService } from '../../core/auth/auth.service';
-import { homePathFor } from '../../core/auth/roles';
+import { safeReturnUrl } from '../../core/auth/roles';
+import { FeatureService } from '../../core/features/feature.service';
 import {
   BrandMark,
   GlassButton,
@@ -148,6 +157,26 @@ const GENDERS: SelectOption<Gender>[] = [
             hint="Helps us report on women's inclusion. Optional."
           />
 
+          <div class="terms">
+            <label class="check">
+              <input
+                type="checkbox"
+                formControlName="acceptTerms"
+                [attr.aria-invalid]="termsError() ? true : null"
+                [attr.aria-describedby]="termsError() ? 'terms-error' : null"
+              />
+              <span>
+                I have read and agree to the
+                <a routerLink="/terms" target="_blank" rel="noopener">terms and conditions</a>.
+              </span>
+            </label>
+            @if (termsError()) {
+              <p class="msg error" id="terms-error" role="alert">
+                You need to accept the terms and conditions to create an account.
+              </p>
+            }
+          </div>
+
           @if (formError(); as e) {
             <p class="form-error" role="alert">{{ e }}</p>
           }
@@ -163,7 +192,12 @@ const GENDERS: SelectOption<Gender>[] = [
           </button>
         </form>
 
-        <p class="foot muted">Already have an account? <a routerLink="/login">Log in</a></p>
+        <p class="foot muted">
+          Already have an account?
+          <a routerLink="/login" [queryParams]="returnUrl() ? { returnUrl: returnUrl() } : null"
+            >Log in</a
+          >
+        </p>
       </glass-card>
     </section>
   `,
@@ -201,6 +235,31 @@ const GENDERS: SelectOption<Gender>[] = [
     .small {
       font-size: var(--fs-xs);
     }
+    .terms {
+      display: grid;
+      gap: 6px;
+    }
+    .check {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--s-2);
+      font-size: var(--fs-sm);
+      line-height: 1.45;
+      cursor: pointer;
+    }
+    .check input {
+      flex: none;
+      width: 18px;
+      height: 18px;
+      margin-top: 1px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .msg.error {
+      font-size: var(--fs-xs);
+      color: var(--danger);
+      font-weight: 550;
+    }
     .foot {
       margin-top: var(--s-5);
       text-align: center;
@@ -208,8 +267,14 @@ const GENDERS: SelectOption<Gender>[] = [
     }
   `,
 })
-export class Register {
+export class Register implements OnInit {
+  /** `?type=Citizen` opens on "Sell phones" (e.g. from the web sell flow at /sell). */
+  readonly type = input<string>();
+  /** Where to go after registering, e.g. `/sell` to finish a sale. */
+  readonly returnUrl = input<string>();
+
   private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
   private readonly router = inject(Router);
 
   protected readonly i = { Mail, KeyRound, UserRound, Phone };
@@ -235,12 +300,28 @@ export class Register {
       validators: [Validators.required, strongPassword],
     }),
     gender: new FormControl<Gender>('Unspecified', { nonNullable: true }),
+    acceptTerms: new FormControl(false, {
+      nonNullable: true,
+      validators: [Validators.requiredTrue],
+    }),
   });
+  private readonly termsStatus = toSignal(this.form.controls.acceptTerms.statusChanges, {
+    initialValue: this.form.controls.acceptTerms.status,
+  });
+  /** The terms error shows only after a submit attempt, and clears as soon as the box is ticked. */
+  protected readonly submitted = signal(false);
+  protected readonly termsError = computed(
+    () => this.submitted() && this.termsStatus() === 'INVALID',
+  );
   protected readonly accountType = toSignal(this.form.controls.accountType.valueChanges, {
     initialValue: this.form.controls.accountType.value,
   });
   protected readonly loading = signal(false);
   protected readonly formError = signal<string | null>(null);
+
+  ngOnInit(): void {
+    if (this.type() === 'Citizen') this.setType('Citizen');
+  }
 
   protected setType(type: AccountType): void {
     this.form.controls.accountType.setValue(type);
@@ -251,12 +332,13 @@ export class Register {
 
   async submit(): Promise<void> {
     this.form.markAllAsTouched();
+    this.submitted.set(true);
     if (this.form.invalid) return;
     const v = this.form.getRawValue();
     this.loading.set(true);
     this.formError.set(null);
     try {
-      const user = await this.auth.register({
+      await this.auth.register({
         email: v.email.trim(),
         password: v.password,
         fullName: v.fullName.trim(),
@@ -264,7 +346,8 @@ export class Register {
         accountType: v.accountType,
         phone: v.accountType === 'Citizen' ? v.phone.trim() : null,
       });
-      await this.router.navigateByUrl(homePathFor(user.roles));
+      await this.features.ensureLoaded();
+      await this.router.navigateByUrl(safeReturnUrl(this.returnUrl()) ?? this.features.homePath());
     } catch (e) {
       if (isApiError(e) && e.status === 400) {
         const general = applyProblemToForm(this.form, e);

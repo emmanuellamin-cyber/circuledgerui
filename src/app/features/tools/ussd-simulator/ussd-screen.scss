@@ -186,17 +186,32 @@
     font-family: var(--font-mono);
   }
 }
-.reply {
-  width: 100%;
+.reply-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   margin-top: 14px;
+  border-bottom: 2px solid var(--ussd-dialog-accent);
+}
+.prefix {
+  font-size: 15px;
+  font-weight: 700;
+  opacity: 0.7;
+}
+.reply {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
   padding: 8px 2px;
   border: 0;
-  border-bottom: 2px solid var(--ussd-dialog-accent);
   background: transparent;
   color: inherit;
   font-size: 17px;
   outline: none;
   caret-color: var(--ussd-dialog-accent);
+}
+.reply-row.price .reply {
+  font-variant-numeric: tabular-nums;
 }
 .actions {
   display: flex;

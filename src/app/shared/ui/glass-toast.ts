@@ -57,7 +57,7 @@ export class ToastService {
       this.show(err.message || fallback, err.status === 429 ? 'warning' : 'error', {
         title:
           err.problem.title && err.problem.title !== err.message ? err.problem.title : undefined,
-        traceId: err.status >= 500 ? err.traceId : undefined,
+        traceId: err.status >= 500 || err.code === 'feature_unknown' ? err.traceId : undefined,
       });
       return;
     }

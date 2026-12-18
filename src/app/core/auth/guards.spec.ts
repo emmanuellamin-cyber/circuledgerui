@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import {
   ActivatedRouteSnapshot,
@@ -8,6 +8,7 @@ import {
   UrlTree,
   provideRouter,
 } from '@angular/router';
+import { v1Url } from '../api/api.service';
 import type { Role } from '../api/types';
 import { AuthService } from './auth.service';
 import { guestGuard, roleGuard } from './guards';
@@ -87,12 +88,24 @@ describe('guestGuard', () => {
     });
   });
 
-  it('allows signed-out users onto /login', () => {
-    expect(run(guestGuard, '/login')).toBe(true);
+  it('allows signed-out users onto /login', async () => {
+    expect(await run(guestGuard, '/login')).toBe(true);
   });
 
-  it('sends a signed-in user to their workspace', () => {
+  it('sends a signed-in user to their workspace once their features are loaded', async () => {
     signIn(['FieldAgent']);
-    expect(serialize(run(guestGuard, '/login'))).toBe('/mobile-app');
+    const result = run(guestGuard, '/login') as unknown as Promise<boolean | UrlTree>;
+    const http = TestBed.inject(HttpTestingController);
+    for (const req of http.match(v1Url('/users/me/features'))) req.flush(['INTAKE_VIEW']);
+    expect(serialize(await result)).toBe('/mobile-app');
+    http.verify();
+  });
+
+  it('lands an Operations Lead without any ops feature in the marketplace', async () => {
+    signIn(['OperationsLead']);
+    const result = run(guestGuard, '/login') as unknown as Promise<boolean | UrlTree>;
+    const http = TestBed.inject(HttpTestingController);
+    for (const req of http.match(v1Url('/users/me/features'))) req.flush(['ORDERS_PLACE']);
+    expect(serialize(await result)).toBe('/marketplace');
   });
 });

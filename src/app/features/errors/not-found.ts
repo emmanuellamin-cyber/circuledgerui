@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Compass, LucideAngularModule } from 'lucide-angular';
 import { AuthService } from '../../core/auth/auth.service';
+import { FeatureService } from '../../core/features/feature.service';
 import { GlassButton, GlassCard } from '../../shared/ui';
 
 @Component({
@@ -17,7 +18,7 @@ import { GlassButton, GlassCard } from '../../shared/ui';
         <p class="muted">The link may be old or mistyped. Here are some places to go instead.</p>
         <div class="row actions">
           <a glass-button variant="primary" routerLink="/">Home</a>
-          @if (auth.primaryWorkspace(); as ws) {
+          @if (features.primaryWorkspace(); as ws) {
             <a glass-button [routerLink]="ws.path">{{ ws.label }}</a>
           }
           <a glass-button routerLink="/verify">Verify a certificate</a>
@@ -29,5 +30,6 @@ import { GlassButton, GlassCard } from '../../shared/ui';
 })
 export class NotFound {
   protected readonly auth = inject(AuthService);
+  protected readonly features = inject(FeatureService);
   protected readonly Compass = Compass;
 }

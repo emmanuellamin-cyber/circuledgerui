@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, ShieldX } from 'lucide-angular';
 import { AuthService } from '../../core/auth/auth.service';
+import { FeatureService } from '../../core/features/feature.service';
 import { GlassButton, GlassCard } from '../../shared/ui';
 
 @Component({
@@ -13,16 +14,17 @@ import { GlassButton, GlassCard } from '../../shared/ui';
       <glass-card variant="strong" padding="lg" class="card" [lens]="true">
         <span class="badge" aria-hidden="true"><lucide-icon [img]="ShieldX" [size]="34" /></span>
         <p class="eyebrow">Error 403</p>
-        <h1>This area isn't part of your role</h1>
+        <h1>You don't have access to this</h1>
         <p class="muted">
           @if (from()) {
-            <span class="mono">{{ from() }}</span> needs a different role.
+            <span class="mono">{{ from() }}</span> isn't available to your account right now.
           }
-          If you think you should have access, ask a Hub administrator to update your roles, then
-          sign in again.
+          It may not be granted to you, or it may be temporarily turned off. If you think you should
+          have access, ask a Hub administrator. Changes apply straight away; no need to sign in
+          again.
         </p>
         <div class="row actions">
-          @if (auth.primaryWorkspace(); as ws) {
+          @if (features.primaryWorkspace(); as ws) {
             <a glass-button variant="primary" [routerLink]="ws.path">Go to {{ ws.label }}</a>
           } @else {
             <a glass-button variant="primary" routerLink="/">Back to home</a>
@@ -37,6 +39,7 @@ import { GlassButton, GlassCard } from '../../shared/ui';
 export class Forbidden {
   readonly from = input<string>();
   protected readonly auth = inject(AuthService);
+  protected readonly features = inject(FeatureService);
   protected readonly ShieldX = ShieldX;
 
   protected async switchUser(): Promise<void> {

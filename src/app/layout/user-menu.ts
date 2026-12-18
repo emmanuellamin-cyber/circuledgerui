@@ -10,9 +10,14 @@ import {
   LucideIconData,
   ShoppingBag,
   Smartphone,
+  MessagesSquare,
+  Store,
   UserRound,
 } from 'lucide-angular';
+import { ChatUnread } from '../features/negotiation/chat-unread';
 import { AuthService } from '../core/auth/auth.service';
+import { F } from '../core/features/feature-codes';
+import { FeatureService } from '../core/features/feature.service';
 import { ROLE_LABELS, WorkspaceId, primaryRole } from '../core/auth/roles';
 import { ThemeService } from '../core/theme/theme.service';
 
@@ -21,6 +26,7 @@ const WORKSPACE_ICONS: Record<WorkspaceId, LucideIconData> = {
   mobile: Smartphone,
   marketplace: ShoppingBag,
   citizen: Smartphone,
+  seller: Store,
 };
 
 /** Profile menu: who am I, workspace switcher (multi-role users), solid surfaces, sign out. */
@@ -46,9 +52,34 @@ const WORKSPACE_ICONS: Record<WorkspaceId, LucideIconData> = {
           <lucide-icon [img]="UserRound" [size]="18" aria-hidden="true" />
           <span class="item-text">My profile</span>
         </button>
-        @if (auth.workspaces().length > 0) {
+        @if (chats.enabled()) {
+          <button type="button" class="item" cdkMenuItem (cdkMenuItemTriggered)="go('/chats')">
+            <lucide-icon [img]="MessagesSquare" [size]="18" aria-hidden="true" />
+            <span class="item-text">My chats</span>
+            @if (chats.count()) {
+              <span class="check" [attr.aria-label]="chats.count() + ' unread'"
+                >{{ chats.count() }} new</span
+              >
+            }
+          </button>
+        }
+        @if (canBecomeSeller()) {
+          <button
+            type="button"
+            class="item"
+            cdkMenuItem
+            (cdkMenuItemTriggered)="go('/sell-on-circuledger')"
+          >
+            <lucide-icon [img]="Store" [size]="18" aria-hidden="true" />
+            <span class="item-text">
+              <span>Become a seller</span>
+              <span class="subtle small">Sell phones and parts</span>
+            </span>
+          </button>
+        }
+        @if (features.workspaces().length > 0) {
           <p class="group">Workspaces</p>
-          @for (w of auth.workspaces(); track w.id) {
+          @for (w of features.workspaces(); track w.id) {
             <button type="button" class="item" cdkMenuItem (cdkMenuItemTriggered)="go(w.path)">
               <lucide-icon [img]="icons[w.id]" [size]="18" aria-hidden="true" />
               <span class="item-text">
@@ -187,6 +218,7 @@ const WORKSPACE_ICONS: Record<WorkspaceId, LucideIconData> = {
 })
 export class UserMenu {
   protected readonly auth = inject(AuthService);
+  protected readonly features = inject(FeatureService);
   protected readonly theme = inject(ThemeService);
   private readonly router = inject(Router);
   protected readonly icons = WORKSPACE_ICONS;
@@ -194,6 +226,13 @@ export class UserMenu {
   protected readonly LogOut = LogOut;
   protected readonly Contrast = Contrast;
   protected readonly UserRound = UserRound;
+  protected readonly Store = Store;
+  protected readonly MessagesSquare = MessagesSquare;
+  protected readonly chats = inject(ChatUnread);
+  /** A buyer who could become a seller: has VENDOR_APPLY but no seller profile yet. */
+  protected readonly canBecomeSeller = computed(
+    () => this.features.has(F.VENDOR_APPLY) && !this.features.has(F.VENDOR_PROFILE_OWN),
+  );
 
   protected readonly firstName = computed(() => this.auth.user()?.fullName.split(' ')[0] ?? '');
   protected readonly initials = computed(() =>

@@ -9,13 +9,14 @@ import type {
   EnrollmentStatus,
   FulfilmentMethod,
   FundTransactionReason,
-  FundType,
   Gender,
   Grade,
   HazardousMaterial,
   InstitutionType,
   IntakeChannel,
   IntakeStatus,
+  JournalAccount,
+  JournalEntryKind,
   LedgerEventType,
   ListingItemType,
   ListingStatus,
@@ -26,19 +27,47 @@ import type {
   SanitizationMethod,
   TransportMode,
 } from '../api/types';
+import type { MonimeTransferPurpose } from '../api/types.extra';
 
 /** Value arrays mirror §6 exactly. Labels are the "suggested labels" from the same table. */
 export const DEVICE_CONDITIONS: readonly DeviceCondition[] = [
   'Dead',
   'BrokenScreen',
   'WorkingFaulty',
+  'Other',
 ];
 
 export const DEVICE_CONDITION_LABELS: Record<DeviceCondition, string> = {
   Dead: "Dead (won't switch on)",
   BrokenScreen: 'Broken screen',
   WorkingFaulty: 'Working but faulty',
+  Other: 'Other',
 };
+
+/** `Other` must say what is wrong: 2–160 characters (API `ConditionDetails`). */
+export const CONDITION_DETAILS_MAX = 160;
+
+/** "Other: no sound", or "Broken screen · cracked corner" when the seller added a note (optional there). */
+export function conditionText(condition: DeviceCondition, details?: string | null): string {
+  if (condition === 'Other') return details ? `Other: ${details}` : 'Other';
+  const label = DEVICE_CONDITION_LABELS[condition] ?? condition;
+  return details ? `${label} · ${details}` : label;
+}
+
+/**
+ * Common brands, offered as quick picks when selling or checking a guide price. The brand is free
+ * text on the API (≤ 50 chars), so any other brand can be typed.
+ */
+export const PHONE_BRANDS: readonly string[] = [
+  'Samsung',
+  'Tecno',
+  'Infinix',
+  'itel',
+  'Nokia',
+  'Apple',
+  'Huawei',
+  'Xiaomi',
+];
 
 export const DROP_OFF_TYPE_LABELS: Record<DropOffPointType, string> = {
   Hub: 'Hub',
@@ -153,7 +182,8 @@ export const DEVICE_STATUSES: readonly DeviceStatus[] = [
   'Listed',
   'Sold',
 ];
-export const PAYOUT_METHODS: readonly PayoutMethod[] = ['Cash', 'OrangeMoney', 'Afrimoney'];
+/** Sellers are paid by mobile money through Monime only. `Cash` is on older purchases alone. */
+export const PAYOUT_METHODS: readonly PayoutMethod[] = ['OrangeMoney', 'Afrimoney'];
 export const PAYOUT_STATUSES: readonly PayoutStatus[] = ['Pending', 'Paid', 'Failed'];
 export const TRANSPORT_MODES: readonly TransportMode[] = ['Foot', 'Bicycle', 'Motorcycle'];
 export const BATCH_STATUSES: readonly DispatchBatchStatus[] = [
@@ -187,20 +217,68 @@ export const HAZARDOUS_MATERIALS: readonly HazardousMaterial[] = [
   'Lead',
   'Other',
 ];
-export const FUND_TYPES: readonly FundType[] = ['SeedFund', 'TrainingFund'];
-export const FUND_LABELS: Record<FundType, string> = {
-  SeedFund: 'Seed Fund',
-  TrainingFund: 'Training Fund',
-};
+/**
+ * §8.15: the reasons written now (filters offer only these). `Grant` and `Adjustment` are legacy:
+ * no longer written, but older rows still carry them, so they keep a label.
+ */
 export const FUND_REASONS: readonly FundTransactionReason[] = [
-  'Grant',
+  'Sale',
   'DevicePurchase',
-  'Reinvestment',
-  'TrainingExpense',
-  'Adjustment',
+  'PayoutRelease',
 ];
-/** Manual movements only (§8.15): Grant credits, the others debit. */
-export const MANUAL_FUND_REASONS = ['Grant', 'TrainingExpense', 'Adjustment'] as const;
+export const FUND_REASON_LABELS: Record<FundTransactionReason, string> = {
+  Sale: 'Sale',
+  PayoutRelease: 'Payout returned',
+  DevicePurchase: 'Phone purchase',
+  Grant: 'Grant (legacy)',
+  Adjustment: 'Adjustment (legacy)',
+};
+export const JOURNAL_ACCOUNTS: readonly JournalAccount[] = [
+  'Account',
+  'PayoutsPending',
+  'SalesIncome',
+  'SellerPayouts',
+];
+export const JOURNAL_ACCOUNT_LABELS: Record<JournalAccount, string> = {
+  Account: 'CircuLedger Account',
+  PayoutsPending: 'Held for seller payouts',
+  SalesIncome: 'Sales',
+  SellerPayouts: 'Paid to sellers',
+  GrantIncome: 'Grants (legacy)',
+  Adjustments: 'Adjustments (legacy)',
+};
+/** §8.21 Monime transfers. Only these two purposes are created now; the rest are legacy rows. */
+export const MONIME_PURPOSES = ['OrderCollection', 'SellerPayout'] as const;
+export const MONIME_PURPOSE_LABELS: Record<MonimeTransferPurpose, string> = {
+  OrderCollection: 'Buyer payment',
+  SellerPayout: 'Seller payout',
+  CostRecovery: 'Legacy transfer',
+  Reinvestment: 'Legacy transfer',
+  OperatingShare: 'Legacy transfer',
+};
+export const MONIME_STATUSES = [
+  'Queued',
+  'Pending',
+  'Processing',
+  'Completed',
+  'Failed',
+  'Cancelled',
+  'Expired',
+] as const;
+export const JOURNAL_ENTRY_KINDS: readonly JournalEntryKind[] = [
+  'OrderPayment',
+  'PayoutHold',
+  'PayoutSettled',
+  'PayoutReleased',
+];
+export const JOURNAL_KIND_LABELS: Record<JournalEntryKind, string> = {
+  OrderPayment: 'Order payment',
+  PayoutHold: 'Payout held',
+  PayoutSettled: 'Payout settled',
+  PayoutReleased: 'Payout returned',
+  Grant: 'Grant (legacy)',
+  Adjustment: 'Adjustment (legacy)',
+};
 export const ENROLLMENT_STATUSES: readonly EnrollmentStatus[] = [
   'Enrolled',
   'Completed',

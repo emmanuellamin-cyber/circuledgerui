@@ -6,7 +6,8 @@ import { isApiError } from '../../core/api/api-error';
 import { OrdersApi } from '../../core/api/commerce.api';
 import { PublicApi } from '../../core/api/public.api';
 import { AuthService } from '../../core/auth/auth.service';
-import { POLICY } from '../../core/auth/roles';
+import { F } from '../../core/features/feature-codes';
+import { FeatureService } from '../../core/features/feature.service';
 import { formatSle } from '../../core/format/format';
 import { useAction } from '../../core/state/action';
 import { EmptyState, GlassButton, GlassCard } from '../../shared/ui';
@@ -94,7 +95,8 @@ import { CartItem, CartService } from './cart.service';
             </button>
           } @else if (auth.isAuthenticated()) {
             <p class="banner info">
-              Your account can't place orders. Sign in with a buyer account.
+              Your account can't place orders. Sign in with a buyer account, or ask an administrator
+              for access.
             </p>
           } @else {
             <a
@@ -277,14 +279,16 @@ import { CartItem, CartService } from './cart.service';
 export class MarketplaceCart {
   protected readonly cart = inject(CartService);
   protected readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
   private readonly orders = inject(OrdersApi);
   private readonly publicApi = inject(PublicApi);
   private readonly router = inject(Router);
   protected readonly i = { ShoppingBag, Trash2, BadgeCheck, Smartphone };
   protected readonly action = useAction();
   protected readonly removed = signal<string[]>([]);
+  /** Checkout follows ORDERS_PLACE (Buyer and Operations Lead by default). */
   protected readonly canBuy = computed(
-    () => this.auth.isAuthenticated() && this.auth.hasRole(...POLICY.Buyer),
+    () => this.auth.isAuthenticated() && this.features.has(F.ORDERS_PLACE),
   );
 
   async checkout(): Promise<void> {
@@ -299,7 +303,9 @@ export class MarketplaceCart {
       if (isApiError(e) && e.code === 'listing_unavailable') {
         await this.dropUnavailable();
       } else {
-        await this.action.run(() => Promise.reject(e));
+        await this.action.run(() => Promise.reject(e), {
+          messages: { own_listing: "You can't buy your own item. Remove it from your cart." },
+        });
       }
     }
   }

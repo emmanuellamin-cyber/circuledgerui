@@ -9,13 +9,24 @@ import {
   ShieldCheck,
   ShoppingBag,
   Smartphone,
+  Store,
+  CircleDollarSign,
 } from 'lucide-angular';
 import { errorMessage } from '../../core/api/api-error';
 import { PublicApi } from '../../core/api/public.api';
-import { SANITIZATION_METHOD_LABELS, humanize } from '../../core/enums/labels';
+import { SANITIZATION_METHOD_LABELS } from '../../core/enums/labels';
+import { VENDOR_TYPE_LABELS, itemTypeText } from '../../core/enums/vendor-labels';
 import { formatDate, formatSle } from '../../core/format/format';
 import { EmptyState, GlassButton, GlassCard, Skeleton, ToastService } from '../../shared/ui';
 import { CartService } from './cart.service';
+import { Router } from '@angular/router';
+import { catchError, of } from 'rxjs';
+import type { Listing } from '../../core/api/types';
+import { VendorsApi } from '../../core/api/vendors.api';
+import { AuthService } from '../../core/auth/auth.service';
+import { F } from '../../core/features/feature-codes';
+import { FeatureService } from '../../core/features/feature.service';
+import { NegotiationStarter } from '../negotiation/negotiation-dialogs';
 
 /** Product page (§9 D): photos, details and a live certificate check as the trust badge. */
 @Component({
@@ -77,15 +88,38 @@ import { CartService } from './cart.service';
             </div>
             <div>
               <dt>Type</dt>
-              <dd>
-                {{
-                  l.itemType === 'Component'
-                    ? humanize(l.componentType) + ' (part)'
-                    : 'Refurbished phone'
-                }}
-              </dd>
+              <dd>{{ typeText(l) }}</dd>
             </div>
           </dl>
+          <glass-card padding="sm" class="seller">
+            @if (l.seller; as s) {
+              <p class="eyebrow">Sold by</p>
+              <p class="who">
+                <lucide-icon [img]="i.Store" [size]="18" aria-hidden="true" />
+                <strong>{{ s.displayName }}</strong>
+                @if (s.kycVerified) {
+                  <span class="verified"
+                    ><lucide-icon [img]="i.BadgeCheck" [size]="14" aria-hidden="true" /> ID
+                    verified</span
+                  >
+                }
+              </p>
+              <p class="small subtle">
+                {{ sellerTypes[s.vendorType] }}{{ s.location ? ' · ' + s.location : '' }}
+              </p>
+              <p class="small escrow">
+                <lucide-icon [img]="i.ShieldCheck" [size]="16" aria-hidden="true" />
+                Your payment is held safely and only released to the seller after you confirm you've
+                received the item.
+              </p>
+            } @else {
+              <p class="eyebrow">Sold by</p>
+              <p class="who">
+                <lucide-icon [img]="i.Store" [size]="18" aria-hidden="true" />
+                <strong>CircuHub</strong>
+              </p>
+            }
+          </glass-card>
           @if (l.description) {
             <p class="desc">{{ l.description }}</p>
           }
@@ -103,6 +137,24 @@ import { CartService } from './cart.service';
           </button>
           @if (cart.has(l.id)) {
             <a class="go-cart" routerLink="/marketplace/cart">Go to cart</a>
+          }
+          @if (canNegotiate(l)) {
+            <div class="negotiate">
+              <button
+                glass-button
+                variant="ghost"
+                size="lg"
+                type="button"
+                [block]="true"
+                (click)="makeOffer(l)"
+              >
+                <lucide-icon [img]="i.CircleDollarSign" [size]="18" aria-hidden="true" /> Make an
+                offer
+              </button>
+              <button type="button" class="link-btn" (click)="chat(l)">
+                {{ l.seller ? 'Chat with seller' : 'Chat with CircuLedger' }}
+              </button>
+            </div>
           }
 
           @if (l.certificateNumber) {
@@ -235,6 +287,40 @@ import { CartService } from './cart.service';
       white-space: pre-wrap;
       color: var(--text-2);
     }
+    .seller {
+      display: grid;
+      gap: 4px;
+    }
+    .who {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+    }
+    .verified {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      color: var(--success);
+      font-size: var(--fs-xs);
+      font-weight: 650;
+    }
+    .escrow {
+      display: flex;
+      gap: 6px;
+      align-items: flex-start;
+      margin-top: var(--s-2);
+      color: var(--text-2);
+    }
+    .escrow lucide-icon {
+      flex: none;
+      color: var(--success);
+    }
+    .negotiate {
+      display: grid;
+      justify-items: center;
+      gap: var(--s-2);
+    }
     .go-cart {
       justify-self: center;
       font-size: var(--fs-sm);
@@ -282,10 +368,59 @@ export class MarketplaceProduct {
     ShieldAlert,
     ShoppingBag,
     Smartphone,
+    Store,
+    CircleDollarSign,
   };
   protected readonly methodLabels = SANITIZATION_METHOD_LABELS;
-  protected readonly humanize = humanize;
+  protected readonly typeText = itemTypeText;
+  protected readonly sellerTypes = VENDOR_TYPE_LABELS;
   protected readonly active = signal(0);
+
+  private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
+  private readonly router = inject(Router);
+  private readonly starter = inject(NegotiationStarter);
+  private readonly vendors = inject(VendorsApi);
+  /** The signed-in seller's own vendor id, to hide negotiation on their own listing. */
+  private readonly myVendor = rxResource({
+    params: () =>
+      (this.features.has(F.VENDOR_PROFILE_OWN) && !this.features.has(F.VENDORS_VIEW)) || undefined,
+    stream: () => this.vendors.me().pipe(catchError(() => of(null))),
+  });
+
+  /**
+   * Signed out: shown, and asks to log in. Hidden on the seller's own listing and for staff on Hub
+   * stock (409 own_listing / 422 staff_on_hub_stock otherwise).
+   */
+  protected canNegotiate(l: Listing): boolean {
+    if (l.status !== 'Published') return false;
+    if (!this.auth.isAuthenticated()) return true;
+    if (!this.features.has(F.NEGOTIATIONS_PARTICIPATE)) return false;
+    if (!l.seller && this.features.has(F.NEGOTIATIONS_MANAGE)) return false;
+    const mine = this.myVendor.value()?.id;
+    return !(l.seller && mine && l.seller.vendorId === mine);
+  }
+  protected makeOffer(l: Listing): void {
+    if (this.toLogin()) return;
+    this.starter.offer(this.target(l));
+  }
+  protected chat(l: Listing): void {
+    if (this.toLogin()) return;
+    void this.starter.open(this.target(l));
+  }
+  private target(l: Listing) {
+    return {
+      subjectType: 'Listing' as const,
+      id: l.id,
+      title: l.title,
+      startingPriceSle: l.priceSle,
+    };
+  }
+  private toLogin(): boolean {
+    if (this.auth.isAuthenticated()) return false;
+    void this.router.navigate(['/login'], { queryParams: { returnUrl: this.router.url } });
+    return true;
+  }
 
   protected readonly listing = rxResource({
     params: () => this.id(),

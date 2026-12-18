@@ -24,12 +24,12 @@ import {
 import { PublicApi } from '../../core/api/public.api';
 import type { HealthStatus } from '../../core/api/types.extra';
 import { AuthService } from '../../core/auth/auth.service';
-import { hasAnyRole } from '../../core/auth/roles';
+import { FeatureService } from '../../core/features/feature.service';
 import { UserMenu } from '../../layout/user-menu';
 import { BrandMark, ThemeToggle } from '../../shared/ui';
 import { BreadcrumbService } from './breadcrumb.service';
 import { CommandPalette } from './command-palette';
-import { OPS_NAV, activeNav } from './ops-nav';
+import { OPS_NAV, activeNav, navAllowed } from './ops-nav';
 
 const COLLAPSE_KEY = 'cl.ops.collapsed';
 
@@ -52,6 +52,7 @@ const COLLAPSE_KEY = 'cl.ops.collapsed';
 })
 export class OpsShell {
   private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
   private readonly router = inject(Router);
   private readonly dialog = inject(Dialog);
   private readonly overlay = inject(Overlay);
@@ -67,7 +68,9 @@ export class OpsShell {
   protected readonly groups = computed(() =>
     OPS_NAV.map((g) => ({
       ...g,
-      items: g.items.filter((it) => !it.roles || hasAnyRole(this.auth.roles(), it.roles)),
+      items: g.items.filter((it) =>
+        navAllowed(it, this.auth.roles(), (...c) => this.features.has(...c)),
+      ),
     })).filter((g) => g.items.length),
   );
 

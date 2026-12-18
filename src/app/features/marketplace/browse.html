@@ -40,10 +40,11 @@
     </button>
   </div>
   <glass-select label="Type" [options]="typeOptions" [formControl]="itemType" />
-  @if (q.value().itemType === 'Component') {
+  @if (isPartType(q.value().itemType)) {
     <glass-select label="Part" [options]="partOptions" [formControl]="componentType" />
   }
   <glass-input label="Brand" placeholder="Samsung" [formControl]="brand" autocomplete="off" />
+  <glass-select label="Seller" [options]="sellerOptions" [formControl]="seller" />
   <glass-select label="Grade" [options]="gradeOptions" [formControl]="condition" />
   <!-- Min and max stay side by side at every width. -->
   <div class="fb-price">
@@ -116,6 +117,19 @@
             <p class="meta subtle">
               {{ l.brand }}{{ l.model ? ' ' + l.model : '' }} · {{ l.warrantyDays }}-day warranty ·
               Grade {{ l.condition }}
+            </p>
+            <p class="seller subtle">
+              @if (l.seller; as s) {
+                Sold by {{ s.displayName }}{{ s.location ? ' · ' + s.location : '' }}
+                @if (s.kycVerified) {
+                  <span class="verified"
+                    ><lucide-icon [img]="i.BadgeCheck" [size]="13" aria-hidden="true" /> ID
+                    verified</span
+                  >
+                }
+              } @else {
+                Sold by CircuHub
+              }
             </p>
             @if (l.certificateNumber) {
               <p class="trust">

@@ -6,6 +6,7 @@ import { AppEnvironment } from './environment.model';
  */
 export const environment: AppEnvironment = {
   production: false,
+  //apiBase: 'https://circuledger.onrender.com',
   apiBase: 'https://circuledger.onrender.com',
   showDemoAccounts: true,
   ussdServiceCode: '*384*1234#',

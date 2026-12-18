@@ -3,7 +3,8 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { debounceTime } from 'rxjs';
-import { LucideAngularModule, Plus, ShieldCheck, Users } from 'lucide-angular';
+import { KeyRound, LucideAngularModule, Plus, ShieldCheck, Users } from 'lucide-angular';
+import { RouterLink } from '@angular/router';
 import { errorMessage } from '../../../core/api/api-error';
 import { UsersApi } from '../../../core/api/admin.api';
 import type { Gender, Role, UserProfile } from '../../../core/api/types';
@@ -11,6 +12,8 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { ROLE_LABELS } from '../../../core/auth/roles';
 import { GENDERS, ROLES, options } from '../../../core/enums/labels';
 import { formatDate } from '../../../core/format/format';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { useAction } from '../../../core/state/action';
 import { opt, urlQuery } from '../../../core/state/url-query';
 import {
@@ -189,6 +192,7 @@ export class RolesDialog {
   selector: 'ops-users',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    RouterLink,
     ReactiveFormsModule,
     LucideAngularModule,
     PageHeader,
@@ -206,7 +210,15 @@ export class RolesDialog {
       heading="Users"
       subheading="Staff accounts and their roles. Buyers and citizens register themselves."
     >
-      <button page-actions glass-button variant="primary" type="button" (click)="create()">
+      <button
+        page-actions
+        glass-button
+        variant="primary"
+        type="button"
+        [disabled]="!can.create()"
+        [attr.title]="can.create() ? null : noAccess"
+        (click)="create()"
+      >
         <lucide-icon [img]="i.Plus" [size]="16" aria-hidden="true" /> New staff account
       </button>
     </page-header>
@@ -264,7 +276,24 @@ export class RolesDialog {
                   </td>
                   <td class="r">
                     <div class="row end">
-                      <button glass-button size="sm" type="button" (click)="editRoles(u)">
+                      <a
+                        glass-button
+                        size="sm"
+                        variant="ghost"
+                        [routerLink]="['/ops/access/users', u.id]"
+                        [attr.aria-label]="'Permissions for ' + u.fullName"
+                      >
+                        <lucide-icon [img]="i.KeyRound" [size]="13" aria-hidden="true" />
+                        Permissions
+                      </a>
+                      <button
+                        glass-button
+                        size="sm"
+                        type="button"
+                        [disabled]="!can.roles()"
+                        [attr.title]="can.roles() ? null : noAccess"
+                        (click)="editRoles(u)"
+                      >
                         <lucide-icon [img]="i.ShieldCheck" [size]="13" aria-hidden="true" /> Roles
                       </button>
                       @if (u.id !== me()) {
@@ -273,6 +302,8 @@ export class RolesDialog {
                           size="sm"
                           type="button"
                           [variant]="u.isActive ? 'ghost' : 'secondary'"
+                          [disabled]="!can.active()"
+                          [attr.title]="can.active() ? null : noAccess"
                           (click)="toggleActive(u)"
                         >
                           {{ u.isActive ? 'Deactivate' : 'Reactivate' }}
@@ -316,7 +347,14 @@ export class OpsUsers {
   private readonly modal = inject(ModalService);
   private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthService);
-  protected readonly i = { Plus, ShieldCheck, Users };
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    create: computed(() => this.features.has(F.USERS_CREATE)),
+    roles: computed(() => this.features.has(F.USERS_ASSIGN_ROLES)),
+    active: computed(() => this.features.has(F.USERS_SET_ACTIVE)),
+  };
+  protected readonly i = { KeyRound, Plus, ShieldCheck, Users };
   protected readonly roleFilter = withAll(roleOptions, 'Any role');
   protected readonly me = computed(() => this.auth.user()?.id);
 

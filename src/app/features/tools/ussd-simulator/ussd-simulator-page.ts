@@ -20,9 +20,9 @@ import {
 import { errorMessage } from '../../../core/api/api-error';
 import { IntakeApi } from '../../../core/api/intake.api';
 import type { IntakeRequest } from '../../../core/api/types';
-import { AuthService } from '../../../core/auth/auth.service';
-import { POLICY } from '../../../core/auth/roles';
-import { DEVICE_CONDITION_LABELS } from '../../../core/enums/labels';
+import { F } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
+import { DEVICE_CONDITION_LABELS, conditionText } from '../../../core/enums/labels';
 import { SleCurrencyPipe, RelativeTimePipe } from '../../../shared/pipes';
 import {
   GlassButton,
@@ -40,7 +40,7 @@ import { VerifyDialog } from '../../public/verify-certificate/verify-dialog';
 import { KeyFeedback } from '../phone/key-feedback';
 import { Carrier, PhoneFrame } from '../phone/phone-frame';
 import { SmsChat } from '../sms-simulator/sms-chat';
-import { DemoRunner } from './demo-runner';
+import { DEMO_ENTRIES, DemoRunner } from './demo-runner';
 import { FoundCode } from './ussd-logic';
 import { SESSION_SECONDS, UssdLogEntry, UssdSessionStore } from './ussd-session.store';
 import { UssdScreen } from './ussd-screen';
@@ -80,7 +80,7 @@ export class UssdSimulatorPage {
   protected readonly store = inject(UssdSessionStore);
   protected readonly demo = inject(DemoRunner);
   protected readonly feedback = inject(KeyFeedback);
-  private readonly auth = inject(AuthService);
+  private readonly features = inject(FeatureService);
   private readonly intake = inject(IntakeApi);
   private readonly modal = inject(ModalService);
   private readonly toast = inject(ToastService);
@@ -98,6 +98,10 @@ export class UssdSimulatorPage {
     VolumeX,
   };
   protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
+  /** "Broken screen", or "Other: no sound" with the seller's own words. */
+  protected readonly cond = conditionText;
+  /** The demo step where the seller types their own price (§8.19). */
+  protected readonly priceEntry = DEMO_ENTRIES[3];
   protected readonly channelTabs: GlassTab<Channel>[] = [
     { id: 'ussd', label: 'USSD', icon: Smartphone },
     { id: 'sms', label: 'SMS', icon: MessageSquare },
@@ -113,7 +117,7 @@ export class UssdSimulatorPage {
   protected readonly carrier = new FormControl<Carrier>('Orange SL', { nonNullable: true });
   protected readonly carrierValue = signal<Carrier>('Orange SL');
 
-  protected readonly canLookUpIntake = computed(() => this.auth.hasRole(...POLICY.Ops));
+  protected readonly canLookUpIntake = computed(() => this.features.has(F.INTAKE_VIEW));
   protected readonly lookup = signal<{
     code: string;
     loading: boolean;

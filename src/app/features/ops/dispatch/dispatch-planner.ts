@@ -28,6 +28,8 @@ import {
   options,
 } from '../../../core/enums/labels';
 import { formatDate, formatNumber, isoDate } from '../../../core/format/format';
+import { F, NO_ACCESS } from '../../../core/features/feature-codes';
+import { FeatureService } from '../../../core/features/feature.service';
 import { useAction } from '../../../core/state/action';
 import { opt, urlQuery } from '../../../core/state/url-query';
 import {
@@ -71,6 +73,12 @@ const tomorrow = (): string => isoDate(new Date(Date.now() + 86_400_000));
 export class DispatchPlanner {
   private readonly dispatch = inject(DispatchApi);
   private readonly users = inject(UsersApi);
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    generate: computed(() => this.features.has(F.DISPATCH_GENERATE)),
+    users: computed(() => this.features.has(F.USERS_VIEW)),
+  };
   protected readonly i = { Wand2, TriangleAlert, Route, X, Bike, Footprints };
   protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
   protected readonly action = useAction();
@@ -79,8 +87,9 @@ export class DispatchPlanner {
   protected readonly transportOptions = withAll(options(TRANSPORT_MODES), 'Auto (from spread)');
   protected readonly statusOptions = withAll(options(BATCH_STATUSES), 'Any status');
 
-  /** GET /users is Admin-only: an Operations Lead gets 403 and the batch goes to all active agents. */
+  /** GET /users needs USERS_VIEW (Admin only); without it the batch goes to all active agents. */
   private readonly agentsRes = rxResource({
+    params: () => this.can.users() || undefined,
     stream: () =>
       this.users.list({ role: 'FieldAgent', pageSize: 100 }).pipe(catchError(() => of(null))),
   });
@@ -90,7 +99,7 @@ export class DispatchPlanner {
       .map((u) => ({ value: u.id, label: u.fullName })),
   );
   protected readonly agentsUnavailable = computed(
-    () => !this.agentsRes.isLoading() && this.agentsRes.value() === null,
+    () => !this.can.users() || (!this.agentsRes.isLoading() && this.agentsRes.value() === null),
   );
   protected readonly agentFilterOptions = computed(() => withAll(this.agentOptions(), 'Any agent'));
 
@@ -139,6 +148,7 @@ export class DispatchPlanner {
   }
 
   async generate(): Promise<void> {
+    if (!this.can.generate()) return;
     this.form.markAllAsTouched();
     if (this.form.invalid) return;
     const v = this.form.getRawValue();

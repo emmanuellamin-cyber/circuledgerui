@@ -196,7 +196,14 @@
         <p class="form-error full" role="alert">{{ e }}</p>
       }
       <div class="full">
-        <button glass-button variant="primary" type="submit" [loading]="action.busy()">
+        <button
+          glass-button
+          variant="primary"
+          type="submit"
+          [loading]="action.busy()"
+          [disabled]="!can.generate()"
+          [attr.title]="can.generate() ? null : noAccess"
+        >
           <lucide-icon [img]="i.Wand2" [size]="16" aria-hidden="true" /> Generate batches
         </button>
       </div>

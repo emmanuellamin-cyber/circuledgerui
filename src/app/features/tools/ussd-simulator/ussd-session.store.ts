@@ -14,6 +14,7 @@ import {
   newSessionId,
   parseOptions,
   parseUssdResponse,
+  suggestsPrice,
   suggestsText,
 } from './ussd-logic';
 
@@ -79,6 +80,8 @@ export class UssdSessionStore {
     this.screen() === 'dialog' ? parseOptions(this.message()) : [],
   );
   readonly wantsText = computed(() => this.screen() === 'dialog' && suggestsText(this.message()));
+  /** The sell flow's "enter the amount you want" step: numeric keypad with an "SLE" prefix. */
+  readonly wantsPrice = computed(() => this.screen() === 'dialog' && suggestsPrice(this.message()));
   readonly codes = computed(() => (this.screen() === 'end' ? extractCodes(this.message()) : []));
   readonly nextText = computed(() => historyText([...this.history(), this.input()]));
 

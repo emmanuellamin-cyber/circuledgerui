@@ -1,0 +1,1 @@
+import{ht as L,t as $}from"./chunk-C_g1o9et.js";var n=class e{detail=$(null);static ɵfac=function(o){return new(o||e)};static ɵprov=L({token:e,factory:e.ɵfac,providedIn:`root`})};export{n as t};

@@ -1,163 +1,25 @@
-import { DialogRef } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { rxResource, toSignal } from '@angular/core/rxjs-interop';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { CircleCheck, LucideAngularModule, Phone, Plus, Smartphone } from 'lucide-angular';
+import { rxResource } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
+import {
+  CircleCheck,
+  LucideAngularModule,
+  MessagesSquare,
+  Phone,
+  Plus,
+  Smartphone,
+} from 'lucide-angular';
 import { environment } from '../../../environments/environment';
 import { ApiService } from '../../core/api/api.service';
 import { errorMessage } from '../../core/api/api-error';
-import { IntakeApi } from '../../core/api/intake.api';
-import { PublicApi } from '../../core/api/public.api';
-import type { DeviceCondition, FulfilmentMethod, IntakeRequest } from '../../core/api/types';
+import type { IntakeRequest } from '../../core/api/types';
 import { AuthService } from '../../core/auth/auth.service';
-import {
-  DEVICE_CONDITIONS,
-  DEVICE_CONDITION_LABELS,
-  FULFILMENT_LABELS,
-  FULFILMENT_METHODS,
-  options,
-} from '../../core/enums/labels';
+import { DEVICE_CONDITION_LABELS, FULFILMENT_LABELS, conditionText } from '../../core/enums/labels';
 import { formatDateTime, formatSle, relativeTime } from '../../core/format/format';
-import { useAction } from '../../core/state/action';
-import {
-  EmptyState,
-  GlassButton,
-  GlassCard,
-  GlassInput,
-  GlassModal,
-  GlassSelect,
-  ModalService,
-  SelectOption,
-  Skeleton,
-  StatusPill,
-} from '../../shared/ui';
-
-/** POST /intake-requests from the citizen portal, with their own phone (§9 E). */
-@Component({
-  selector: 'citizen-sell-dialog',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, GlassModal, GlassInput, GlassSelect, GlassButton],
-  template: `
-    <glass-modal
-      heading="Sell a phone"
-      description="You'll get a reference code by SMS."
-      (closed)="ref.close()"
-    >
-      <form id="cs-form" [formGroup]="form" (ngSubmit)="submit()" class="form-grid">
-        <glass-input
-          class="full"
-          label="Your phone number"
-          type="tel"
-          inputmode="tel"
-          formControlName="phone"
-          hint="Use the number you registered with so the request shows here."
-          [required]="true"
-        />
-        <glass-input
-          label="Brand"
-          formControlName="brand"
-          [maxlength]="50"
-          placeholder="Samsung"
-          [required]="true"
-        />
-        <glass-input label="Model" formControlName="model" [optional]="true" />
-        <glass-select label="What's wrong?" formControlName="condition" [options]="conditions" />
-        <glass-select label="How?" formControlName="fulfilmentMethod" [options]="methods" />
-        @if (method() === 'DropOff') {
-          <glass-select
-            class="full"
-            label="Drop-off point"
-            formControlName="dropOffPointId"
-            [options]="points()"
-            placeholder="Choose where you'll bring it"
-          />
-        } @else {
-          <glass-input
-            class="full"
-            label="Your area or landmark"
-            formControlName="pickupArea"
-            [maxlength]="160"
-            placeholder="Towama layout, near the mosque"
-            hint="An agent will call you before coming."
-          />
-        }
-        @if (action.error(); as e) {
-          <p class="form-error full" role="alert">{{ e }}</p>
-        }
-      </form>
-      <ng-container modal-footer>
-        <button glass-button variant="ghost" type="button" (click)="ref.close()">Cancel</button>
-        <button
-          glass-button
-          variant="primary"
-          type="submit"
-          form="cs-form"
-          [loading]="action.busy()"
-        >
-          Send request
-        </button>
-      </ng-container>
-    </glass-modal>
-  `,
-})
-export class CitizenSellDialog {
-  protected readonly ref = inject<DialogRef<IntakeRequest>>(DialogRef);
-  private readonly intake = inject(IntakeApi);
-  private readonly publicApi = inject(PublicApi);
-  protected readonly action = useAction();
-  protected readonly conditions = options(DEVICE_CONDITIONS, DEVICE_CONDITION_LABELS);
-  protected readonly methods = options(FULFILMENT_METHODS, {
-    DropOff: 'I will drop it off',
-    Pickup: 'Pick it up from me',
-  });
-  private readonly pointsRes = rxResource({ stream: () => this.publicApi.dropOffPoints() });
-  protected readonly points = computed<SelectOption[]>(() =>
-    (this.pointsRes.value() ?? []).map((p) => ({
-      value: p.id,
-      label: `${p.name} · ${p.openingHours}`,
-    })),
-  );
-  protected readonly form = new FormGroup({
-    phone: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    brand: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(50)],
-    }),
-    model: new FormControl('', { nonNullable: true }),
-    condition: new FormControl<DeviceCondition>('BrokenScreen', { nonNullable: true }),
-    fulfilmentMethod: new FormControl<FulfilmentMethod>('DropOff', { nonNullable: true }),
-    dropOffPointId: new FormControl('', { nonNullable: true }),
-    pickupArea: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(160)] }),
-  });
-  protected readonly method = toSignal(this.form.controls.fulfilmentMethod.valueChanges, {
-    initialValue: 'DropOff' as FulfilmentMethod,
-  });
-
-  async submit(): Promise<void> {
-    this.form.markAllAsTouched();
-    const v = this.form.getRawValue();
-    const pickup = v.fulfilmentMethod === 'Pickup';
-    if (!pickup && !v.dropOffPointId)
-      this.form.controls.dropOffPointId.setErrors({ required: true });
-    if (pickup && !v.pickupArea.trim()) this.form.controls.pickupArea.setErrors({ required: true });
-    if (this.form.invalid) return;
-    const res = await this.action.run(
-      this.intake.create({
-        phone: v.phone.trim(),
-        brand: v.brand.trim(),
-        model: v.model.trim() || null,
-        condition: v.condition,
-        fulfilmentMethod: v.fulfilmentMethod,
-        dropOffPointId: pickup ? null : v.dropOffPointId,
-        pickupArea: pickup ? v.pickupArea.trim() : null,
-        channel: 'Web',
-      }),
-      { form: this.form },
-    );
-    if (res) this.ref.close(res);
-  }
-}
+import { F, NO_ACCESS } from '../../core/features/feature-codes';
+import { FeatureService } from '../../core/features/feature.service';
+import { EmptyState, GlassButton, GlassCard, Skeleton, StatusPill } from '../../shared/ui';
+import { NegotiationStarter } from '../negotiation/negotiation-dialogs';
 
 /** Citizen portal (§9 E): my sell requests (matched by the phone I registered with). */
 @Component({
@@ -182,7 +44,15 @@ export class CitizenSellDialog {
             Requests you made online or by dialling {{ ussd }} from your registered number.
           </p>
         </div>
-        <button glass-button variant="primary" size="lg" type="button" (click)="sell()">
+        <button
+          glass-button
+          variant="primary"
+          size="lg"
+          type="button"
+          [disabled]="!can.sell()"
+          [attr.title]="can.sell() ? null : noAccess"
+          (click)="sell()"
+        >
           <lucide-icon [img]="i.Plus" [size]="18" aria-hidden="true" /> Sell a phone
         </button>
       </div>
@@ -204,7 +74,7 @@ export class CitizenSellDialog {
                     <strong class="mono ref">{{ r.referenceCode }}</strong>
                     <p>
                       {{ r.brand }}{{ r.model ? ' ' + r.model : '' }} ·
-                      {{ conditionLabels[r.reportedCondition] }}
+                      {{ cond(r.reportedCondition, r.conditionDetails) }}
                     </p>
                     <p class="subtle small">
                       {{ fulfilmentLabels[r.fulfilmentMethod] }}:
@@ -229,13 +99,22 @@ export class CitizenSellDialog {
                     </li>
                   }
                 </ol>
-                @if (r.estimatedOfferSle !== null) {
+                @if (r.askingPriceSle !== null) {
                   <p class="offer">
-                    Estimated offer <strong class="num">{{ money(r.estimatedOfferSle) }}</strong>
+                    Your price <strong class="num">{{ money(r.askingPriceSle) }}</strong>
                   </p>
                 }
                 @if (r.closedReason) {
                   <p class="banner info">{{ r.closedReason }}</p>
+                }
+                @if (canNegotiate(r)) {
+                  <div class="chat-row">
+                    <button glass-button size="sm" type="button" (click)="negotiate(r)">
+                      <lucide-icon [img]="i.MessagesSquare" [size]="16" aria-hidden="true" />
+                      Negotiate price
+                    </button>
+                    <span class="subtle small">Chat with the Hub about the price.</span>
+                  </div>
                 }
               </glass-card>
             </li>
@@ -248,7 +127,15 @@ export class CitizenSellDialog {
             [message]="'Sell here, or dial ' + ussd + ' from your registered number.'"
             [icon]="i.Smartphone"
           >
-            <button glass-button size="sm" variant="primary" type="button" (click)="sell()">
+            <button
+              glass-button
+              size="sm"
+              variant="primary"
+              type="button"
+              [disabled]="!can.sell()"
+              [attr.title]="can.sell() ? null : noAccess"
+              (click)="sell()"
+            >
               Sell a phone
             </button>
             <a glass-button size="sm" routerLink="/" fragment="sell">See prices</a>
@@ -310,6 +197,13 @@ export class CitizenSellDialog {
       color: var(--success);
       font-weight: 600;
     }
+    .chat-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--s-2);
+      margin-top: var(--s-3);
+    }
     .offer {
       margin-top: var(--s-3);
       font-size: var(--fs-sm);
@@ -327,11 +221,19 @@ export class CitizenSellDialog {
 })
 export class CitizenHome {
   private readonly api = inject(ApiService);
-  private readonly modal = inject(ModalService);
+  private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
-  protected readonly i = { Plus, Smartphone, CircleCheck, Phone };
+  private readonly features = inject(FeatureService);
+  protected readonly noAccess = NO_ACCESS;
+  protected readonly can = {
+    sell: computed(() => this.features.has(F.INTAKE_CREATE)),
+  };
+  protected readonly i = { Plus, Smartphone, CircleCheck, Phone, MessagesSquare };
+  private readonly starter = inject(NegotiationStarter);
   protected readonly ussd = environment.ussdServiceCode;
   protected readonly conditionLabels = DEVICE_CONDITION_LABELS;
+  /** "Broken screen", or "Other: no sound" with the seller's own words. */
+  protected readonly cond = conditionText;
   protected readonly fulfilmentLabels = FULFILMENT_LABELS;
   /** GET /users/me/intake-requests (plain array). */
   protected readonly list = rxResource({
@@ -356,10 +258,25 @@ export class CitizenHome {
     base.push({ label: 'Received at hub', done: !closed && idx >= 3, at: r.receivedAt });
     return base;
   }
+  /** Shown while the Hub could still buy the phone (the API refuses with already_purchased after). */
+  protected canNegotiate(r: IntakeRequest): boolean {
+    return (
+      this.features.has(F.NEGOTIATIONS_PARTICIPATE) &&
+      r.status !== 'Rejected' &&
+      r.status !== 'Cancelled'
+    );
+  }
+  protected negotiate(r: IntakeRequest): void {
+    void this.starter.open({
+      subjectType: 'Intake',
+      id: r.id,
+      title: r.brand + (r.model ? ' ' + r.model : ''),
+      startingPriceSle: r.askingPriceSle,
+    });
+  }
+  /** The step-by-step web sell flow (same steps as USSD). */
   protected sell(): void {
-    this.modal
-      .open<IntakeRequest>(CitizenSellDialog)
-      .closed.subscribe((r) => r && this.list.reload());
+    void this.router.navigateByUrl('/sell');
   }
   protected money(v: number): string {
     return formatSle(v);

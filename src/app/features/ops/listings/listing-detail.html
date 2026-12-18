@@ -2,29 +2,51 @@
   <page-header
     [heading]="l.title"
     [subheading]="
-      l.listingCode + ' · ' + (l.itemType === 'Component' ? 'Part' : 'Refurbished phone')
+      l.listingCode + ' · ' + typeText(l) + (l.seller ? ' · sold by ' + l.seller.displayName : '')
     "
   >
     <ng-container page-actions>
       <a glass-button size="sm" routerLink="/ops/listings"
         ><lucide-icon [img]="i.ArrowLeft" [size]="15" aria-hidden="true" /> Listings</a
       >
-      @if (isOps() && canEdit()) {
-        <button glass-button type="button" (click)="edit(l)">
+      @if (canChats()) {
+        <a
+          glass-button
+          size="sm"
+          routerLink="/ops/negotiations"
+          [queryParams]="{ listingId: l.id, scope: l.seller ? 'vendors' : 'hub' }"
+          >Chats</a
+        >
+      }
+      @if (canEdit()) {
+        <button
+          glass-button
+          type="button"
+          [disabled]="!can.edit()"
+          [attr.title]="can.edit() ? null : noAccess"
+          (click)="edit(l)"
+        >
           <lucide-icon [img]="i.Pencil" [size]="15" aria-hidden="true" /> Edit
         </button>
       }
-      @if (isOps() && canWithdraw()) {
-        <button glass-button type="button" (click)="withdraw(l)">
+      @if (canWithdraw()) {
+        <button
+          glass-button
+          type="button"
+          [disabled]="!can.withdraw()"
+          [attr.title]="can.withdraw() ? null : noAccess"
+          (click)="withdraw(l)"
+        >
           <lucide-icon [img]="i.Undo2" [size]="15" aria-hidden="true" /> Withdraw
         </button>
       }
-      @if (isOps() && canPublish()) {
+      @if (canPublish()) {
         <button
           glass-button
           variant="primary"
           type="button"
-          [disabled]="!hasVerified()"
+          [disabled]="!hasVerified() || !can.publish()"
+          [attr.title]="can.publish() ? null : noAccess"
           [loading]="lifecycle.busy()"
           [attr.aria-describedby]="hasVerified() ? null : 'publish-hint'"
           (click)="publish(l)"
@@ -38,7 +60,7 @@
   @if (lifecycle.error(); as e) {
     <p class="form-error" role="alert">{{ e }}</p>
   }
-  @if (canPublish() && !hasVerified()) {
+  @if (canPublish() && can.publish() && !hasVerified()) {
     <p class="banner info" id="publish-hint">
       Publish unlocks when at least one photo is verified.
     </p>
@@ -63,31 +85,35 @@
                   ><lucide-icon [img]="i.BadgeCheck" [size]="15" aria-hidden="true" />
                   Verified</span
                 >
-              } @else if (isOps()) {
+              } @else {
                 <button
                   glass-button
                   size="sm"
                   type="button"
+                  [disabled]="!can.verify()"
+                  [attr.title]="can.verify() ? null : noAccess"
                   [loading]="verifying() === p.id"
                   (click)="verify(l, p)"
                 >
                   Verify
                 </button>
-              } @else {
-                <span class="subtle">Awaiting verification</span>
               }
               <span class="subtle tiny">{{ size(p.sizeBytes) }}</span>
             </figcaption>
           </figure>
         }
         @if (canEdit() || l.status === 'Draft') {
-          <label class="add glass glass--subtle">
+          <label
+            class="add glass glass--subtle"
+            [class.locked]="!can.upload()"
+            [attr.title]="can.upload() ? null : noAccess"
+          >
             <input
               type="file"
               [accept]="accept"
               multiple
               (change)="onFile(l, $event)"
-              [disabled]="upload.busy()"
+              [disabled]="upload.busy() || !can.upload()"
             />
             <lucide-icon [img]="i.ImagePlus" [size]="26" aria-hidden="true" />
             <span>{{ upload.busy() ? 'Uploading…' : 'Add photos' }}</span>
@@ -117,6 +143,17 @@
         <div>
           <dt>Warranty</dt>
           <dd>{{ l.warrantyDays }} days</dd>
+        </div>
+        <div>
+          <dt>Seller</dt>
+          <dd>
+            @if (l.seller; as s) {
+              <a [routerLink]="['/ops/sellers', s.vendorId]">{{ s.displayName }}</a>
+              {{ s.kycVerified ? '· ID verified' : '· not verified' }}
+            } @else {
+              CircuHub
+            }
+          </dd>
         </div>
         <div>
           <dt>Brand / model</dt>
@@ -218,6 +255,11 @@
   .add:has(input:focus-visible) {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
+  }
+  .add.locked,
+  .add.locked input {
+    cursor: not-allowed;
+    opacity: 0.55;
   }
   .tiny {
     font-size: var(--fs-xs);

@@ -8,7 +8,6 @@ export const environment: AppEnvironment = {
   production: false,
   //apiBase: 'https://circuledger.onrender.com',
   apiBase: 'https://circuledger.onrender.com',
-  showDemoAccounts: true,
   ussdServiceCode: '*384*1234#',
   gatewayToken: null,
   smsHubNumber: 'CircuLedger',

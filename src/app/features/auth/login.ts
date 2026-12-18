@@ -10,29 +10,13 @@ import {
   Mail,
   TriangleAlert,
 } from 'lucide-angular';
-import { environment } from '../../../environments/environment';
 import { isApiError } from '../../core/api/api-error';
 import { applyProblemToForm } from '../../core/api/problem-mapping';
 import type { Role } from '../../core/api/types';
 import { AuthService } from '../../core/auth/auth.service';
 import { FeatureService } from '../../core/features/feature.service';
-import { ROLE_LABELS, canOpen, workspaceForUrl, safeReturnUrl } from '../../core/auth/roles';
+import { canOpen, workspaceForUrl, safeReturnUrl } from '../../core/auth/roles';
 import { BrandMark, GlassButton, GlassCard, GlassInput } from '../../shared/ui';
-
-interface DemoAccount {
-  email: string;
-  role: Role;
-  password: string;
-}
-
-/** §2 demo accounts. Only rendered when `environment.showDemoAccounts` (development builds). */
-const DEMO_ACCOUNTS: readonly DemoAccount[] = [
-  { email: 'admin@circuledger.local', role: 'Admin', password: 'ChangeMe!Admin2026' },
-  { email: 'ops@circuledger.local', role: 'OperationsLead', password: 'ChangeMe!Demo2026' },
-  { email: 'tech@circuledger.local', role: 'Technician', password: 'ChangeMe!Demo2026' },
-  { email: 'agent@circuledger.local', role: 'FieldAgent', password: 'ChangeMe!Demo2026' },
-  { email: 'buyer@circuledger.local', role: 'Buyer', password: 'ChangeMe!Demo2026' },
-];
 
 const MAX_ATTEMPTS = 5;
 
@@ -122,27 +106,6 @@ const MAX_ATTEMPTS = 5;
           >
         </p>
       </glass-card>
-
-      @if (showDemo) {
-        <glass-card
-          variant="subtle"
-          padding="sm"
-          class="demo"
-          heading="Demo accounts"
-          subheading="Development build only. Tap to fill the form."
-        >
-          <ul>
-            @for (a of demo; track a.email) {
-              <li>
-                <button type="button" class="demo-btn" (click)="fill(a)">
-                  <strong>{{ roleLabels[a.role] }}</strong>
-                  <span class="mono">{{ a.email }}</span>
-                </button>
-              </li>
-            }
-          </ul>
-        </glass-card>
-      }
     </section>
   `,
   styles: `
@@ -192,42 +155,6 @@ const MAX_ATTEMPTS = 5;
       text-align: center;
       font-size: var(--fs-sm);
     }
-    .demo {
-      width: 100%;
-      max-width: 440px;
-    }
-    .demo ul {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      display: grid;
-      gap: 4px;
-    }
-    .demo-btn {
-      display: flex;
-      justify-content: space-between;
-      gap: var(--s-2);
-      width: 100%;
-      min-height: var(--touch);
-      padding: 8px 12px;
-      border: 0;
-      border-radius: var(--r-sm);
-      background: transparent;
-      color: var(--text-1);
-      font-size: var(--fs-sm);
-      text-align: left;
-      cursor: pointer;
-    }
-    .demo-btn:hover {
-      background: var(--neutral-bg);
-    }
-    .demo-btn .mono {
-      color: var(--text-2);
-      font-size: var(--fs-xs);
-      align-self: center;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
   `,
 })
 export class Login {
@@ -239,9 +166,6 @@ export class Login {
   private readonly router = inject(Router);
 
   protected readonly i = { Mail, KeyRound, LogIn, Lock, Clock, TriangleAlert };
-  protected readonly showDemo = environment.showDemoAccounts;
-  protected readonly demo = DEMO_ACCOUNTS;
-  protected readonly roleLabels = ROLE_LABELS;
   protected readonly maxAttempts = MAX_ATTEMPTS;
 
   protected readonly form = new FormGroup({
@@ -266,12 +190,6 @@ export class Login {
     const n = this.failures();
     return n >= 2 && n < MAX_ATTEMPTS ? MAX_ATTEMPTS - n : null;
   });
-
-  protected fill(a: DemoAccount): void {
-    this.form.setValue({ email: a.email, password: a.password });
-    this.formError.set(null);
-    this.locked.set(false);
-  }
 
   async submit(): Promise<void> {
     this.form.markAllAsTouched();

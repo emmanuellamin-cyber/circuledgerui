@@ -187,6 +187,11 @@ let nextId = 0;
     .reveal:hover {
       background: var(--neutral-bg);
     }
+    /* Edge draws its own eye in password fields; ours replaces it, so hide the native one. */
+    input::-ms-reveal,
+    input::-ms-clear {
+      display: none;
+    }
     .msg {
       font-size: var(--fs-xs);
       color: var(--text-3);

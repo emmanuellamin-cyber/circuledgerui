@@ -5,8 +5,9 @@ import { expect, test } from '@playwright/test';
  * then an Operations Lead finds the intake request by its reference code.
  * Menu text is never asserted (it comes from the API); only the protocol and the reference are.
  */
-const OPS_EMAIL = process.env['E2E_OPS_EMAIL'] ?? 'ops@circuledger.local';
-const OPS_PASSWORD = process.env['E2E_OPS_PASSWORD'] ?? 'ChangeMe!Demo2026';
+/** An Operations Lead account. Set both variables; the test is skipped without them. */
+const OPS_EMAIL = process.env['E2E_OPS_EMAIL'] ?? '';
+const OPS_PASSWORD = process.env['E2E_OPS_PASSWORD'] ?? '';
 /**
  * Samsung, broken screen, the seller asks SLE 250 (no estimated offer), pickup in Towama:
  * "" → 1 → 1*1 → 1*1*2 → 1*1*2*250 → 1*1*2*250*2 → 1*1*2*250*2*Towama → 1*1*2*250*2*Towama*1
@@ -14,6 +15,10 @@ const OPS_PASSWORD = process.env['E2E_OPS_PASSWORD'] ?? 'ChangeMe!Demo2026';
 const HOPS = ['1', '1', '2', '250', '2', 'Towama', '1'];
 
 test('dial the USSD code, get a reference, find it in the Ops intake inbox', async ({ page }) => {
+  test.skip(
+    !OPS_EMAIL || !OPS_PASSWORD,
+    'Set E2E_OPS_EMAIL and E2E_OPS_PASSWORD to run this test.',
+  );
   // Unique phone per run so earlier runs don't interfere.
   const phone = `+2327${String(Date.now()).slice(-7)}`;
 
